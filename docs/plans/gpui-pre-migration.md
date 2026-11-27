@@ -7,12 +7,13 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. **Phase 2 steps 1–5 recorded** (see §8.1–8.5): gpui-ai 0.8.0 joins the
-graph and the tool cards' chrome is adopted; `Thinking` (§8.2) and the inline edit
-diff's `CodeDiff` (§8.3) were re-evaluated and stay bespoke, each with the
-version-specific blockers recorded, and `StatusBadge` (§8.4) and `TodoList` (§8.5)
-turned out to have no call site left in the transcript; StreamingText and CodeBlock
-are not adopted (§1).
+hunks. **Phase 2 steps 1–6 recorded, candidate set exhausted** (see §8.1–8.6 and the
+wrap-up in §8.7): gpui-ai 0.8.0 joins the graph and the tool cards' chrome is adopted;
+`Thinking` (§8.2) and the inline edit diff's `CodeDiff` (§8.3) were re-evaluated and stay
+bespoke, each with the version-specific blockers recorded, `StatusBadge` (§8.4) and
+`TodoList` (§8.5) turned out to have no call site left in the transcript, and
+`ApprovalCard` (§8.6) — the approval surfaces are the composer bar, outside D1 — is the
+sixth and last to stay bespoke; StreamingText and CodeBlock are not adopted (§1).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
@@ -486,8 +487,120 @@ markdown task lists, the plan tool's card and the composer's widget strip all re
 same elements as before, and the D10 Windows regression runbook still covers them
 unchanged.
 
-That closes §8's small components. What remains of the candidate set is `ApprovalCard`,
-which is a later session's scope.
+That closed §8's small components. §8.6 took the last candidate, `ApprovalCard`, and
+§8.7 records what the exhausted set leaves behind.
+
+### 8.6 Phase 2 step 6 — the approval gate (ApprovalCard, stays unadopted)
+
+The last candidate in §8's set. The first thing this step had to settle is where its
+call site actually is, and the answer is not a card: **the transcript has no approval
+card.** `transcript_view.rs:3826` — the line this step was pointed at — is inside
+`render_ask_card` (`:3792-4007`), the `ask_user_question` *record*: no buttons, no
+decision, no event handler, dispatched for a structured questionnaire at `:4094-4098`.
+What answers pi's RPC approval requests is the inline access-guard bar above the
+composer (`app/view.rs:4601-4747`), fed by `ApprovalRequest`
+(`crates/orbit-pi/src/dialog.rs:127-166`) and answered by `respond_to_approval` →
+`extension_ui_response` (`app/dialogs.rs:295-312`); the questionnaire's live answer
+surface is the ask panel beside it (`app/view.rs:4204-4593`, state in `app/ask.rs`).
+Both are the composer region, which D1 keeps bespoke.
+
+What this step can now say in the component's favour, unlike any step before it:
+`ApprovalCard` is the *most* wrappable component in the set. It has a real children
+slot (`ParentElement`, `approval.rs:173-177`), where `CodeDiff` (§8.3) and `TodoList`
+(§8.5) have none. Its `title` and `description` are plain styled divs
+(`surface.rs:246-255`, `:258-260`), **not** a `TextView`, so the §8.1/§8.2/§8.3 wall
+does not apply here: nothing in this card registers with — or would have to be rescued
+from — the native selection layer the shell suppresses (`main_window.rs:35`). And every
+user-facing string but two is caller-supplied (`:103-161`).
+
+It still loses, for reasons that belong to *what the card is* — a decision gate — rather
+than to how it renders text. D5 is a hard gate and each loss below is information or
+layout, not polish, so all three surfaces stay bespoke: D7's pre-authorized outcome, and
+§8's rule that the checklist outranks the component set. No code changed for this step.
+
+The references are the 0.8.0 sources as published, `src/approval.rs` unless stated;
+`surface.rs` is the crate's shared visual grammar.
+
+| item | outcome | why |
+|---|---|---|
+| the record card's header (glyph, label, trail) | **information change** | the header is app chrome with no counterpart in the component: a 32px row carrying `icons/task.svg` in muted ink and `tr!("transcript_view.question")` in `accent_text` semibold (`transcript_view.rs:3816-3835`), then `tr!("transcript.asked", count)` when one run asks several (`:3836-3844`), then a right-aligned `tr!("transcript_view.no_answer")` on a decline or `icons/stop.svg` on a failure (`:3845-3861`). `title()` is one `typography.md` (16/24) semibold string with no icon slot, no trailing slot and no ink of its own (`surface.rs:246-255`); a count could be concatenated into it, the outcome marks have nowhere to go |
+| the question body (per-question chips, numbered options, chosen marks, typed answer, waiting hint) | **adoptable — and not the blocker** | this is what the children slot is for: the app hands `ApprovalCard` the blocks it paints today and keeps the component's frame — the parts split §8.3 wanted and did not get. But the slot is wrapped in `inset()`, which imposes `p(md)` (12px) plus `bg(muted.opacity(0.45))` and `radius.md` (`surface.rs:235-243`), so every question record would grow a muted panel inside its own card |
+| the pending footer on a record card | **structure change** | buttons mount only when a handler exists (`:254-319`), so a record card's *pending* footer is an empty `h_flex` — still a flex child of `card()`, whose `gap(md)` is 12px above it and `p(lg)` 16px below (`surface.rs:45-54`; spacing tokens in `gpui-base-0.6.0/src/theme_tokens.rs:142-153`). The record's 10px bottom padding (`transcript_view.rs:3865`) would become 12px of gap over 16px of padding. There is no footer opt-out: `refine_style(&self.style)` runs last (`:347`) and restyles the frame, it cannot remove a child |
+| resolved state | **wrong information** | `decided` replaces the footer with one `StatusBadge` reading `ApprovalDecision::label()` — English `"Approved"`/`"Rejected"` (`:25-43`, `:242-247`) — beside the caller's `note` (`:249-251`). The record card's resolution is per question *inside the body*: the chosen row tinted
+(`:3922`) with its number in accent ink (`:3929-3934`) and a check glyph (`:3950-3956`), a
+typed answer in its own accent-washed row (`:3959-3989`), plus the header marks above. A single badge would duplicate or contradict it — and the app has no who/when/reason to put in `note`, because it records no resolved approval anywhere: `respond_to_approval` sends the RPC response and drops the request (`app/dialogs.rs:295-312`) |
+| card frame | **visible change** | `card()` is `surface` bg + `border` + `radius.lg` + `p(16)` + `gap(12)` (`surface.rs:32-54`) against the app's `overlay` bg, `theme.border` hairline, `panel::RADIUS` and unpadded header (`transcript_view.rs:3800-3813`). Worse, the border is **overridden while pending** to `cx.theme().warning`, `danger` for a destructive gate (`:207-211`, `:330`), and a decided card takes `bg(muted.opacity(0.25))` (`:331`). D8 is "no visible color drift", and a read-only record wearing the "stop and decide" ring says the opposite of what it is |
+| typed events → app actions | **a different contract** | `ApprovalEvent::{Approved, Rejected, ApprovedAlways}` carry only the gate id (`:350-368`). The app's contract is arbitrary: the extension sends `options` and maps the chosen **string** back (`dialog.rs:127-137`), so `approval_choose(ix)` answers with `options[ix]` (`app/dialogs.rs:424-437`). A binary-plus-always triple cannot express "one button per extension option, answer with that option's text" |
+| the approval bar's keyboard | **behavior change** | the bar owns the `Approval` key context: ↑/↓ move a highlight cursor, ⏎ confirms the highlighted option, esc denies (`app/view.rs:4686-4691`, `main.rs:492-495`, `app/dialogs.rs:370-437`), and the cursor is drawn as a strong border on the option tile (`app/view.rs:4662-4667`). The component's `Button`s are pointer/focus targets with no highlight cursor and no action binding (`:254-319`), so that cursor and its affordance would be rebuilt on top of the component or lost. A `Button` also adds a new Tab stop under `Root`, the surface Phase 1 pinned (`main_window.rs:334`, `root_key_bindings_do_not_outrank_the_app_keymap`) |
+| the approval bar's layout and reveal | **behavior change** | a fixed 48px single row that eases its own height on open so the page never jumps (`app/view.rs:4604-4605`, `:4733-4744`); the component's height is its padded card body |
+| the questionnaire panel (live ask) | **outside the component's vocabulary** | option rows with a highlight cursor and hover, a trailing "Type something." row, a per-option preview panel in the code font capped at 600 chars, a custom-answer input, and a Back / Next / Submit footer with a localized hint (`app/view.rs:4204-4593`) over whole-questionnaire buffered state (`app/ask.rs`) |
+| i18n | **not the blocker here — and one more fact recorded** | every record-card string is a `tr!` key present in all 10 locales (`transcript_view.rs:3834,3842,3853,4000`); the component needs English defaults replaced via `title`/`description`/`approve_label`/`reject_label`, and two of its strings have no override at all: `ApprovalDecision::label()`'s three words (`:25-43`) and the hardcoded `"Always allow"` (`:310`). But the approval bar's buttons are **already English-only**: their labels are the guard extension's own constants `"Allow once"` / `"Always allow this tool"` / `"Deny"` (`contrib/orbit-guard-extension/policy.js:37-42`), sent as `options` and echoed back verbatim. So i18n does not decide this step; the keyboard, the option contract and the framing do |
+| accessibility | **the one thing the component adds** | `Role::Group` + `aria_label(title)` + optional `aria_description(description)` (`:323-329`); the question record carries no role today. An addition, not a loss — recorded so a future revisit does not count it as a reason |
+| acknowledgment motion | **display state, tolerated but unneeded** | the resolved footer reads a keyed window state and eases in (`:217-222`, `motion.rs:1041`); D1 tolerates display state, but the record card has no decision transition to acknowledge |
+
+What a future version would need to offer before this gate is revisited — every blocker
+is version-specific and nameable, so check these first:
+
+1. a footer-less mode: no decision row when the caller passes no handler, so a record
+   card's slot collapses instead of holding an empty flex child;
+2. a header slot — leading glyph, trailing trail, caller-owned ink — so a localized
+   label, a count and an outcome mark can share one row;
+3. a caller-owned frame: the app's background, hairline and padding as inputs, so the
+   warning ring stays reserved for a gate that is genuinely waiting;
+4. a body slot that imposes no surface of its own, so the payload is not nested in a
+   muted `inset`;
+5. an option list for the gate — caller-supplied option strings, an event carrying the
+   chosen string, and a keyboard-cursor mode — needed only if the approval bar were ever
+   in scope, and D1 says it is not;
+6. resolved state the app actually has (who, when, reason), or none at all.
+
+Family lock (D4) is what keeps these findings reproducible: `=0.8.0` pins the field set,
+the children slot, the empty pending footer, the English decision labels, the hardcoded
+"Always allow" and the warning-border rule above, and a floated bump could silently
+change the answer either way. Nothing here moves a platform surface: the step added no
+code, so the question record, the approval bar and the ask panel all render the same
+elements as before, and the D10 Windows regression runbook still covers them unchanged.
+
+### 8.7 Phase 2 in summary — the candidate set is exhausted
+
+Six candidates: one adopted in part (two components), five rejected with their conditions
+named. What Phase 2 actually bought: `gpui-ai = "=0.8.0"` and `gpui_ai::init(cx)` in the
+graph on the locked family (D4); gpui-component's `highlight_theme` built from the app's
+`syn_*` ramp with a parity test, which was Phase 1's outstanding debt (§8.1); and the
+tool cards' chrome — `ToolCall`'s identity slot (glyph, verb, status vocabulary) and
+`ToolGroup`'s fold with its typed `Toggled` → `ExpandedActivities` (§8.1). That moved two
+of §8.1's six checklist rows out of app code; the card bodies, previews, chips, copy
+controls and inline diff stayed app-rendered. Everything else stayed bespoke for a reason
+recorded step by step: `Thinking` (§8.2), the inline edit diff's `CodeDiff` (§8.3),
+`StatusBadge` (§8.4), `TodoList` (§8.5), `ApprovalCard` (§8.6).
+
+Three blockers recur, and they are the ones to check first in any future version of this
+family:
+
+1. **the `TextView`-under-suppression wall** — a component that renders text through
+   gpui-component's `TextView` makes that text unselectable, because the shell suppresses
+   gpui-base's native selection layer in favour of the app's own stack (D6,
+   `main_window.rs:35`). It blocked tool output, reasoning, diff rows and task labels;
+2. **in-component English strings with no caller slot** — `Thinking`'s labels and
+   `thought_for`, `StatusBadge::for_progress`, `TodoList`'s accessibility strings, and
+   `ApprovalCard`'s decision labels and "Always allow". None could hold a 10-locale
+   `tr!` string;
+3. **no children slot, hence no parts split** — a component whose header and body are one
+   render tree (`Thinking`, `CodeDiff`, `TodoList`) cannot take step 1's pattern of
+   "component draws the chrome, app draws the body", so adopting it means adopting its
+   body too. `ToolGroup` and `ApprovalCard` do have the slot, which is why they were the
+   two that could be weighed for what they are rather than for what they render.
+
+Two smaller notes carry forward. Adopted chrome brings a fixed type ramp (14/20, 16/24);
+§8.1 accepted it as polish, and §8.2 and §8.6 declined for unrelated reasons. And the
+D4 lock is what makes every finding above reproducible instead of a snapshot of a moving
+target.
+
+Net: Phase 2 added the library where it composed with app-owned state and app-owned
+text, and kept app code everywhere the checklist outranked the component set — which is
+the outcome D5/D7 were written to produce. No Phase 2 step moved a platform surface, so
+the D10 Windows regression runbook is unchanged and remains the only outstanding gate on
+this branch.
 
 ## 9. Risks and stop-loss
 
