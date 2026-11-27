@@ -73,6 +73,12 @@ gpui-kit-assets = "=0.6.0"
 # and 0.6.6's `IntoPlot` derive no longer matches 0.6.0's `Plot` trait — the
 # published pair only compiles at matching versions.
 gpui-component-macros = "=0.6.0"
+# The AI-native card components (plan §8, Phase 2): the transcript's tool cards
+# render through `ToolCall`/`ToolGroup`. Pinned `=0.8.0`, the one release cut
+# against this exact family — it asks for `^0.3.3` / `^0.6.0` / `^0.6.0`, which
+# the exact pins above already hold, so it cannot float the family. Its only
+# other cost is `rust-i18n`'s process-global locale (audited in Phase 1).
+gpui-ai = "=0.8.0"
 # Native open/folder dialogs (NSOpenPanel on macOS) for folder selection
 rfd = "0.15"
 orbit-rpc = { path = "../orbit-rpc" }

@@ -24,7 +24,14 @@ use super::{code_font_family, get, ui_font_family, Theme, ThemeMode};
 /// active palette into its `Theme`, and keeps that copy in step whenever the app
 /// theme changes (palette switch, system appearance, font size).
 pub fn install(cx: &mut App) {
-    gpui_component::init(cx);
+    // gpui-ai's components are the transcript's card chrome (plan §8). Its
+    // `init` is gpui-component's `init` plus its own style globals (motion,
+    // sizing, scrolling, popup, table), so the library comes up in one call and
+    // every one of those installs is idempotent — a second `init` from a test
+    // is a no-op. It must run before the palette below, because
+    // `gpui_component::init` writes its bundled `Theme` and `apply` is what
+    // replaces it with ours.
+    gpui_ai::init(cx);
     // Debug builds bind gpui's element inspector to a global shortcut. The app
     // never had one, and a stray ⌥⌘I opening a dev overlay is exactly the kind
     // of behavior change this branch must not ship, so the shortcut is unbound

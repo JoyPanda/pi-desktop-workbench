@@ -2428,6 +2428,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gpui-ai"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53757bd1f26b10631d0289f26c842baeb8f86aa4229b896d0065a9a839930ece"
+dependencies = [
+ "gpui-base",
+ "gpui-component",
+ "gpui-pre",
+ "web-time",
+]
+
+[[package]]
 name = "gpui-base"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4941,6 +4953,7 @@ dependencies = [
  "embed-resource",
  "flate2",
  "futures",
+ "gpui-ai",
  "gpui-base",
  "gpui-component",
  "gpui-component-macros",
