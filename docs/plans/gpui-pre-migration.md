@@ -1,8 +1,13 @@
 # Plan — Migrate the UI foundation to gpui-pre 0.3.3, then adopt gpui-ai card components
 
 **Status:** Phase 1 steps 1–6 implemented on `feat/gpui-pre-foundation` (commits
-`24f0d4b`..`68d443e`, suite 1552/0/7 on macOS). Step 7 pending: Windows regression (D10)
-and the D11 stop-loss judgment. Phase 2 not started.
+`24f0d4b`..`68d443e`, suite 1552/0/7 on macOS). **D11 stop-loss: PASSED** (owner
+confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
+`offset_from_bottom` patch were replaced by native equivalents, the ClearType patch
+and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
+D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
+pending: Windows regression (D10, owner has hardware) and human review of the fork
+hunks. Phase 2 not started.
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
