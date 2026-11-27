@@ -7,10 +7,11 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. **Phase 2 steps 1–3 recorded** (see §8.1–8.3): gpui-ai 0.8.0 joins the
+hunks. **Phase 2 steps 1–4 recorded** (see §8.1–8.4): gpui-ai 0.8.0 joins the
 graph and the tool cards' chrome is adopted; `Thinking` (§8.2) and the inline edit
 diff's `CodeDiff` (§8.3) were re-evaluated and stay bespoke, each with the
-version-specific blockers recorded; StreamingText and CodeBlock are not adopted
+version-specific blockers recorded, and `StatusBadge` (§8.4) turned out to have no
+call site left in the transcript; StreamingText and CodeBlock are not adopted
 (§1).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
@@ -365,7 +366,71 @@ set, the render tree and the TextView body above, and a floated bump could silen
 change the answer either way. Nothing here moves a platform surface: the step added
 no code, so the inline diff renders the same elements as before and the D10 Windows
 regression runbook still covers it unchanged. The next candidate from §8's set is
-`ApprovalCard`, then `StatusBadge` and `TodoList`.
+`ApprovalCard`; §8.4 then took the small one, `StatusBadge`, and also came back
+empty-handed.
+
+### 8.4 Phase 2 step 4 — the status badge (no call site, stays unadopted)
+
+`StatusBadge` was next because it is the one component in the set with a
+caller-supplied text slot: `StatusBadge::new(id, label)` takes any label
+(`gpui-ai-0.8.0/src/status.rs:205`), so the app's 10-locale `tr!` strings are never at
+risk from the component *itself* — only `for_progress` (`:225`) derives the four English
+lifecycle words (`progress_label`, `:158-165`, reserved at `:401`), and an i18n'd caller
+simply never calls it. The tones likewise resolve through the bridged theme
+(`info`/`success`/`warning`/`danger`/`muted_foreground`, `:39-47`), so D8 costs nothing
+here either.
+
+The step came back empty anyway: **the transcript has no status pill left to give it.**
+Tool lifecycle — the only place this app paints a lifecycle *word* — is already the
+component's own: `ToolCall` renders `StatusBadge::for_progress` internally
+(`tool_call.rs:304-312`, mounted at `:364`) and §8.1 adopted that header. Everything
+else that reads as a status in the transcript is a glyph slot, a quiet glyph-plus-word
+with no fill, or a card header. None is the badge's shape and each would lose something
+to take it. D5 is a hard gate, so this step adds no code — D7's pre-authorized outcome,
+and §8's rule that the checklist outranks the component set.
+
+The references are the 0.8.0 sources as published, `src/status.rs` unless stated.
+
+| item | outcome | why |
+|---|---|---|
+| what a caller gets | **passes, and only this** | `new(id, label)` + `tone(StatusTone)` + `active(bool)` (`:205-252`): caller text, one semantic tone, and a spinner instead of the dot. That is the whole surface — no icon slot, no fill opt-out |
+| tool call lifecycle, the app's one lifecycle word | **already the component's, not this step's** | `tool_card_state` maps the app's snapshot to `ProgressState` (`transcript_view.rs:4026-4033`) and the adopted identity slot paints the badge (`:4048-4077`). Re-adoption would mean a second `StatusBadge` beside the component's own |
+| live working indicator (`transcript_view.rs:5719-5790`) | **bespoke** | three animated wave dots (`working_wave_dots`, `:5644`, mounted `:5780`), the sidebar's shimmer accent band (`:5759`), a semibold `Default`-size label (`:5754`, `:5787`) and an `activity · 12s · 42 tok/s` composition (`:5728-5742`). The badge is a dot-or-spinner indicator in a fixed `slot_xs` beside one label (`:317-333`): the wave, the band, the weight, the size and the `·`-joined rate are all information the reader uses to tell progress from a hang |
+| stopped marker (`:5697-5717`) | **bespoke** | a quiet `icons/stop.svg` plus `tr!("transcript_view.stopped")` at semibold muted ink, no fill — it stands where the working indicator was. The badge's indicator is a dot or a spinner, never an icon (`:317-333`), so the stop glyph has no slot; and `chip_frame` always paints a tinted pill (`bg(color.opacity(0.12))`, `:87`), turning a deliberate no-fill end-of-run mark into a badge |
+| truncation chip (`:4367-4386`) | **bespoke** | warn-colored `icons/tools/truncated.svg` plus an i18n'd label (`truncation_label`, `:4352-4362`); the same two losses as the row above, and the chip sits in the tool card's app-owned header row beside the app's own chips |
+| tool error strip (`:4416-4445`) | **bespoke** | a full-width red-washed strip carrying the actual first error line (`error_snippet`, `:4406-4411`), not a status word in a pill |
+| ask card header (`:3792-3862`) | **bespoke** | a card header: `icons/task.svg`, `tr!("transcript_view.question")`, `transcript.asked` when there are several, `transcript_view.no_answer` on a decline. Its status is prose, not a pill |
+| line delta (`:6000-6020`), turn fold (`:5597-5642`), footer timestamp (`:5221-5233`), summary/notice headers (`:2319-2407`, `:2454-2540`) | **not status** | `+N/-M` text, a fold button, a time, and card headers built from an identity badge + label + detail + chevron. None carries a lifecycle tone |
+| session status vocabulary (`app/session_status.rs:36-49`, painted by `app/sidebar.rs:648-679`) | **outside D1** | the app's real lifecycle vocabulary — 10 states, every label a `tr!("sidebar.status_*")` — painted as a 16px glyph in a fixed slot with a tooltip, not a labeled pill. The sidebar is not the transcript |
+| subagent run mark (`app/subagent_ui.rs:783-790`, used at `:303`, `:368`) | **outside D1** | a bare `tr!("subagent.done|failed|stopped")` word at `XSmall` in the strip above the composer (D1: the composer stays bespoke) |
+
+Two facts this step has to record even though neither is a step-4 change. First, the
+adopted tool header already prints `progress_label`'s English word inside the card —
+that surface is already English-only (the verb beside it comes from
+`activity_action_label`, hardcoded `"Run"`/`"Read"`, `transcript_view.rs:8227-8259`), so
+D5 has nothing to protect there; but a future caller in an i18n'd surface must build the
+badge with `new(..)` and a `tr!` label, never with `for_progress`. Second, the badge
+keeps its status swap in keyed window state (`window.use_keyed_state((id,
+"status-swap"))`, `:272`) and stages a crossfade of the outgoing label: that is display
+state, so D1 tolerates it, but a caller cannot drive the transition from the app
+snapshot.
+
+What a future version would need to offer before this badge finds a call site — the
+blockers are version-specific and nameable, so check these first:
+
+1. an indicator slot that takes the app's own artwork (`icons/stop.svg`,
+   `icons/tools/truncated.svg`) instead of only the dot or the spinner;
+2. a fill opt-out that is part of the component's vocabulary rather than a style
+   override — the app's quiet markers have no background on purpose;
+3. the live state's motion (or an exposed no-motion mode) if the working indicator were
+   ever in scope: the shimmer band and the wave dots are the progress signal;
+4. a caller that wants a pill at all. None exists in the transcript today.
+
+Family lock (D4) is what keeps these findings reproducible: `=0.8.0` pins the four
+labels, the fixed indicator, the tinted frame and the keyed swap above, and a floated
+bump could silently change the answer either way. Nothing here moves a platform surface:
+the step added no code, so every marker listed above renders the same elements as before
+and the D10 Windows regression runbook still covers them unchanged.
 
 ## 9. Risks and stop-loss
 
