@@ -9,8 +9,12 @@
 //!
 //! The app's tree wins: 28 file names exist in both (`copy.svg`, `check.svg`,
 //! `chevron-*.svg`, …) and they are different artwork, so a path this app
-//! ships always resolves to the app's file. Nothing renders a
-//! gpui-component icon yet; if one does, this precedence is what to revisit.
+//! ships always resolves to the app's file. That precedence now reaches the
+//! transcript's tool cards: they render gpui-ai's components, whose own
+//! lifecycle glyphs are `IconName`s from this set, so a shared name paints our
+//! artwork there too. That is the intended direction — one stroke family across
+//! bespoke and adopted chrome — and it is what to revisit if a bundled glyph
+//! ever has to stay Lucide's.
 //!
 //! A second, debug-only directory (`dev-assets/`) overlays the main one on
 //! macOS debug builds for the Alpha app mark. Keeping it outside `assets/`

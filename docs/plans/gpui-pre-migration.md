@@ -7,7 +7,9 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. Phase 2 not started.
+hunks. **Phase 2 step 1 implemented** (see §8's status table): gpui-ai 0.8.0 joins
+the graph and the tool cards' chrome is adopted; StreamingText/CodeBlock/CodeDiff/
+Thinking/ApprovalCard are not.
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
@@ -220,6 +222,31 @@ Rules: one component per commit-sized step; each step gated by the checklist ite
 touches; wrap-first, no deep forks (D7); the seven reverse-gap behaviors survive as
 bespoke blocks interleaved with adopted components. If a component cannot pass its
 items, it is not adopted — the checklist outranks the component set.
+
+### 8.1 Phase 2 step 1 — the tool cards (implemented)
+
+`gpui-ai = "=0.8.0"` and `gpui_ai::init(cx)` join the foundation; the family stayed
+locked (its `^0.3.3`/`^0.6.0`/`^0.6.0` requirements resolve to the exact pins already
+in the lockfile, which gained one package). gpui-component's `highlight_theme` is now
+built from the app's `syn_*` ramp — the debt Phase 1 left — with a parity test.
+
+What each checklist item earned:
+
+| item | outcome | why |
+|---|---|---|
+| per-tool glyph, verb, status | **adopted** (`ToolCall`'s icon/name slot + `ProgressState`) | the component's vocabulary replaced the tinted badge, spinner, check and cross |
+| group fold (title, count, chevron, disclosure) | **adopted** (`ToolGroup`, typed `Toggled` → `ExpandedActivities`) | its children are arbitrary elements, so the cards stay app-rendered |
+| tool output rendering (selectable, copyable) | **bespoke** | `ToolCall` renders a body through gpui-component's `TextView`, whose text is selectable only through the native layer the shell suppresses (D6); a test drags over tool output and copies it |
+| truncation caps, collapsed previews, copy buttons, inline edit diff, error strip | **bespoke** | drawn app-side before the component is fed anything; the inline diff moves to `CodeDiff` in a later step |
+| preview column (command with syntax color, file devicon, fetch link) | **bespoke** | the component's `summary` is one plain line; it has no slot for app elements |
+| disclosure ownership | **app** | `ToolCall` gets `open(false)` and no handler, so the whole card still toggles; `ToolGroup` owns its own header toggle |
+
+Consequences to know before the next component: the adopted chrome carries
+gpui-component's fixed type ramp (14/20) rather than the app's scaled type, and its
+`IconName` glyphs resolve through the asset multiplexer, so our artwork wins the 28
+shared names. Next candidate: `Thinking` (its own follow policy is the risk) or
+`CodeDiff` for the inline edit diff, which needs a patch generated from
+`oldText`/`newText`.
 
 ## 9. Risks and stop-loss
 
