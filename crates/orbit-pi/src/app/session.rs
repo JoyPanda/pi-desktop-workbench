@@ -5748,9 +5748,9 @@ mod finish_turn_fold_tests {
     /// line were removed.
     #[gpui::test]
     fn finish_turn_folds_the_row_a_steer_kept_open(cx: &mut gpui::TestAppContext) {
-        use crate::theme::{Theme, ThemeKey};
+        use crate::theme::ThemeKey;
 
-        cx.update(|cx| cx.set_global(Theme::for_id(ThemeKey::ORBIT)));
+        cx.update(|cx| crate::theme::install_test_theme(cx, ThemeKey::ORBIT));
         let cx = cx.add_empty_window();
         let app = cx.update(|_, cx| cx.new(|cx| OrbitApp::new(cx)));
         cx.update(|_, cx| {
