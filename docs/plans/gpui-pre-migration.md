@@ -7,12 +7,12 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. **Phase 2 steps 1–4 recorded** (see §8.1–8.4): gpui-ai 0.8.0 joins the
+hunks. **Phase 2 steps 1–5 recorded** (see §8.1–8.5): gpui-ai 0.8.0 joins the
 graph and the tool cards' chrome is adopted; `Thinking` (§8.2) and the inline edit
 diff's `CodeDiff` (§8.3) were re-evaluated and stay bespoke, each with the
-version-specific blockers recorded, and `StatusBadge` (§8.4) turned out to have no
-call site left in the transcript; StreamingText and CodeBlock are not adopted
-(§1).
+version-specific blockers recorded, and `StatusBadge` (§8.4) and `TodoList` (§8.5)
+turned out to have no call site left in the transcript; StreamingText and CodeBlock
+are not adopted (§1).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
@@ -366,8 +366,8 @@ set, the render tree and the TextView body above, and a floated bump could silen
 change the answer either way. Nothing here moves a platform surface: the step added
 no code, so the inline diff renders the same elements as before and the D10 Windows
 regression runbook still covers it unchanged. The next candidate from §8's set is
-`ApprovalCard`; §8.4 then took the small one, `StatusBadge`, and also came back
-empty-handed.
+`ApprovalCard`; §8.4 and §8.5 then took the two small ones, `StatusBadge` and
+`TodoList`, and also came back empty-handed.
 
 ### 8.4 Phase 2 step 4 — the status badge (no call site, stays unadopted)
 
@@ -431,6 +431,63 @@ labels, the fixed indicator, the tinted frame and the keyed swap above, and a fl
 bump could silently change the answer either way. Nothing here moves a platform surface:
 the step added no code, so every marker listed above renders the same elements as before
 and the D10 Windows regression runbook still covers them unchanged.
+
+### 8.5 Phase 2 step 5 — the to-do list (no call site, stays unadopted)
+
+The last small component in §8's set. The search was for this app's todo/task-list
+rendering, and the finding is blunt: **there is none in the transcript**, and the two
+places a checklist does appear cannot host `TodoList`.
+
+Where checklists exist today:
+
+1. the `todo`/`todo_write`/`plan`/`update_plan` tools render through the generic tool
+   card — a glyph (`transcript_view.rs:8181`), a verb (`:8241`) and the tool's own
+   arguments and output in the app's detail sections. Nothing parses the list into rows,
+   and there is no structured todo state to render: `WorkflowTodos` exists only as a
+   design in `crates/orbit-pi/docs/workflow-modes-plan.md:119-135`, with no counterpart
+   in `src/workflow.rs`;
+2. GFM task lists inside markdown prose (`- [ ]` / `- [x]`) — `render_list_item`
+   (`:6943-7003`) drawing `task_checkbox` (`:7008-7032`), inside the prose element
+   stream;
+3. extension `setWidget` lines above and below the composer
+   (`app/view.rs:1518-1531`) — raw SGR-colored lines, and deliberately not a progress
+   UI (`crates/orbit-pi/docs/workflow-modes-plan.md:73-77`). The composer is outside D1.
+
+The references are the 0.8.0 sources as published, `src/todo_list.rs` unless stated.
+
+| item | outcome | why |
+|---|---|---|
+| caller-supplied item text | **passes** | `TodoItem::new(id, label)` takes any `SharedString` (`:43-49`) and the title is a `SharedString` too (`:138-141`), so a `tr!` label reaches both. The component still adds three English strings of its own: the list's accessibility label `"{title}, {done} of {total} complete"` with its `"To-do list"` fallback (`:214-217`) and the active row's description `"In progress"` (`:275-276`) — user-facing to a screen reader, so an i18n'd caller has to accept them |
+| selectable task text | **fails** | a label is plain div text (`:323-335`); `TodoItem`'s fields are private (`:35-39`) and `TodoList`'s are `id, style, decoration, title, items, on_event` (`:104-112`) — no children slot, unlike `ToolGroup`. A markdown task item's text goes through `paragraph_text` into the app's selection stack (`transcript_view.rs:6178-6213`, item at `:6993-7001`), so adopting the component would make every task item unselectable: the §8.1/§8.2/§8.3 wall in its plainest form |
+| checkbox semantics | **information change** | GFM items show a 14px accent-filled box with a check glyph when done and a hairline empty box when open (`task_checkbox`, `:7008-7032`). The component shows a 12px ring pending, an info-colored spinner active and a success `CircleCheck` done (`:283-300`) — a third state the app's `ListItem.checked: Option<bool>` has no input for (`markdown.rs:208`), and a different completion mark |
+| markers, nesting, done treatment | **fails** | `render_list_item` draws `1.`/`•` markers, indents by `20. + 20. * depth` and mutes a checked item to `text_secondary` while keeping it above the contrast floor (`:6952-6996`). `TodoItem` has no ordered/bullet distinction and no depth, and a done item gets `line_through()` + `muted_foreground` (`:328-334`) — struck through, which GitHub task lists are not |
+| list chrome | **information change** | the component is a card: `card_frame(cx)` + `p(md)` + `gap(xs)` (`:219-226`), a title row with a mono `{done}/{total}` count (`:227-254`) and a full-width completion track (`:258-270`). A markdown task list in prose has none of that, and a card inside the prose column breaks the paragraph flow the selection runs depend on |
+| state and events (D1) | **wrong owner** | `TodoListEvent::Toggled { id }` (`:76-84`) exists so a click flips an item. The app's task list is markdown the model wrote and a plan tool's list is the model's own record; neither is app state a click may rewrite. The fill transition and the arrival roster also live in keyed window state (`:189-213`) — display state the app would have to feed per item |
+| the plan card that would want this component | **not built** | rendering `todo`/`plan` arguments as a checklist would be new UI on a surface that shows the generic card today (§8.1). That is a feature, not the zero-behavior-change chrome swap D5 gates |
+| colors and type | **passes** | statuses resolve to the bridged theme's `info`/`success`/`muted_foreground`, and the progress fill to `primary` (`:262-300`), so D8 holds |
+
+What a future version would need to offer before this list is adopted — every blocker
+here is version-specific and nameable, so check these first:
+
+1. a per-item element slot, or a label the app can supply as a `SelectableText`, so the
+   row's text registers with the app's selection stack;
+2. the marker vocabulary the app's input actually has: a caller-drawn marker, or at
+   least the done/pending pair with no spinner state it cannot reach;
+3. a body-only mode — no `card_frame`, no title, no count, no completion track — so it
+   can sit inside a prose column or a tool card's own shell without nesting a card in a
+   card;
+4. ordered/bulleted markers with depth, if it is ever asked to render markdown lists;
+5. caller-supplied accessibility strings for the three English ones above.
+
+Family lock (D4) is what keeps these findings reproducible: `=0.8.0` pins the field set,
+the private item fields and the card body above, and a floated bump could silently change
+the answer either way. Nothing here moves a platform surface: the step added no code, so
+markdown task lists, the plan tool's card and the composer's widget strip all render the
+same elements as before, and the D10 Windows regression runbook still covers them
+unchanged.
+
+That closes §8's small components. What remains of the candidate set is `ApprovalCard`,
+which is a later session's scope.
 
 ## 9. Risks and stop-loss
 
