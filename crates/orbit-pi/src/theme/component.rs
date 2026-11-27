@@ -13,7 +13,9 @@
 //! *is* adopted it already sees our design tokens.
 
 use gpui::{App, px};
+use gpui_component::highlighter::{HighlightTheme, HighlightThemeStyle, SyntaxColors, ThemeStyle};
 use gpui_component::theme::{Theme as ComponentTheme, ThemeColor, ThemeMode as ComponentMode};
+use std::sync::Arc;
 
 use super::tokens::{Radius, BASE_REM_PX};
 use super::{code_font_family, get, ui_font_family, Theme, ThemeMode};
@@ -64,6 +66,11 @@ fn apply(cx: &mut App) {
         ThemeMode::Light => ComponentMode::Light,
     };
     component.colors = colors(&theme);
+    // The syntax ramp rides the same source (Phase 2 debt from Phase 1: this
+    // used to stay on the bundled theme). Any surface that renders text
+    // through gpui-component — a `TextView`-based card, an input's code
+    // highlight — must read our token colors, not the library's defaults.
+    component.highlight_theme = highlight_theme(&theme);
     component.font_family = ui_font_family();
     // gpui's window rem base. `Root` pushes this into the window
     // (`set_rem_size`), and the app authors every size in px against its own
@@ -80,6 +87,69 @@ fn apply(cx: &mut App) {
     // Project onto gpui-base's copy of the tokens (it paints its scrollbars,
     // resize handles and text runs without going through gpui-component).
     ComponentTheme::sync_base(cx);
+}
+
+/// The app's syntax ramp as gpui-component's `HighlightTheme`.
+///
+/// gpui-component resolves tree-sitter captures through this map, and every
+/// code surface it paints (a code block, a diff, an input's highlight) reads
+/// the editor background and ink from it, so it is the syntax twin of
+/// [`colors`]. The captures map onto the app's [`TokenClass`] roles; a capture
+/// the app's lexer has no role for stays unstyled rather than borrowing a
+/// foreign color, which leaves that text in the surface's own ink.
+///
+/// [`TokenClass`]: crate::highlight::TokenClass
+fn highlight_theme(theme: &Theme) -> Arc<HighlightTheme> {
+    let ink = |color| {
+        Some(ThemeStyle {
+            color: Some(color),
+            font_style: None,
+            font_weight: None,
+        })
+    };
+    Arc::new(HighlightTheme {
+        name: format!("{} {}", theme.theme_id.label(), match theme.mode {
+            ThemeMode::Dark => "dark",
+            ThemeMode::Light => "light",
+        }),
+        appearance: match theme.mode {
+            ThemeMode::Dark => ComponentMode::Dark,
+            ThemeMode::Light => ComponentMode::Light,
+        },
+        style: HighlightThemeStyle {
+            // The code plane the transcript already paints (a code block, a
+            // tool card's detail surface) is this theme's editor.
+            editor_background: Some(theme.output_code_bg),
+            editor_foreground: Some(theme.output_code_fg),
+            // No app surface draws a line-number column, an active-line wash,
+            // or invisible-character markers, so those stay unset instead of
+            // inventing a color a surface might pick up later.
+            syntax: SyntaxColors {
+                comment: ink(theme.syn_comment),
+                // Doc comments are comments: the app's lexer has one comment
+                // role and must not split its own look across two captures.
+                comment_doc: ink(theme.syn_comment),
+                keyword: ink(theme.syn_keyword),
+                string: ink(theme.syn_string),
+                string_escape: ink(theme.syn_string),
+                string_regex: ink(theme.syn_string),
+                string_special: ink(theme.syn_string),
+                string_special_symbol: ink(theme.syn_string),
+                number: ink(theme.syn_number),
+                function: ink(theme.syn_function),
+                constructor: ink(theme.syn_function),
+                type_: ink(theme.syn_type),
+                enum_: ink(theme.syn_type),
+                constant: ink(theme.syn_literal),
+                boolean: ink(theme.syn_literal),
+                attribute: ink(theme.syn_meta),
+                preproc: ink(theme.syn_meta),
+                operator: ink(theme.syn_operator),
+                ..SyntaxColors::default()
+            },
+            ..HighlightThemeStyle::default()
+        },
+    })
 }
 
 /// The app palette as gpui-component's color roles.
@@ -243,6 +313,92 @@ mod tests {
         cx.set_global(Theme::for_id(key));
         install(cx);
         gpui_component::Theme::global(cx).clone()
+    }
+
+    /// Phase 2 debt carried out of Phase 1: `Theme::highlight_theme` used to
+    /// stay on gpui-component's bundled syntax theme. Any `TextView`-based
+    /// surface (a code block, a diff, an input's highlight) resolves its code
+    /// colors through this map, so it must serve the app's `syn_*` ramp.
+    #[gpui::test]
+    fn bridged_highlight_theme_serves_the_app_syntax_ramp(cx: &mut TestAppContext) {
+        /// The color a mapped capture resolved to.
+        fn color(style: &Option<ThemeStyle>) -> gpui::Hsla {
+            style
+                .as_ref()
+                .expect("a capture the app maps must be styled")
+                .color
+                .expect("a mapped capture must carry the app's color")
+        }
+
+        cx.update(|cx| {
+            let component = install_for(cx, ThemeKey::ORBIT);
+            let app = *get(cx);
+            let highlight = &component.highlight_theme;
+            let style = &highlight.style;
+            let syntax = &style.syntax;
+
+            assert_eq!(highlight.appearance, ComponentMode::Dark);
+            assert_eq!(
+                highlight.name,
+                format!("{} dark", app.theme_id.label()),
+                "the highlight theme is named after the palette it mirrors"
+            );
+            // The code plane is the editor surface.
+            assert_eq!(style.editor_background, Some(app.output_code_bg));
+            assert_eq!(style.editor_foreground, Some(app.output_code_fg));
+            // Every capture the app's lexer has a role for serves that role.
+            for (capture, expected) in [
+                (&syntax.comment, app.syn_comment),
+                (&syntax.comment_doc, app.syn_comment),
+                (&syntax.keyword, app.syn_keyword),
+                (&syntax.string, app.syn_string),
+                (&syntax.string_escape, app.syn_string),
+                (&syntax.number, app.syn_number),
+                (&syntax.function, app.syn_function),
+                (&syntax.constructor, app.syn_function),
+                (&syntax.type_, app.syn_type),
+                (&syntax.enum_, app.syn_type),
+                (&syntax.constant, app.syn_literal),
+                (&syntax.boolean, app.syn_literal),
+                (&syntax.attribute, app.syn_meta),
+                (&syntax.preproc, app.syn_meta),
+                (&syntax.operator, app.syn_operator),
+            ] {
+                assert_eq!(color(capture), expected);
+            }
+            // A capture with no app role stays unset: the surface's own ink
+            // for that text, never a color borrowed from the bundled theme.
+            assert!(syntax.variable.is_none());
+            assert!(syntax.punctuation.is_none());
+            assert!(syntax.title.is_none());
+            // And the whole map is ours, not the bundled look it replaced.
+            assert_ne!(highlight.name, HighlightTheme::default_dark().name);
+            assert_ne!(
+                style.editor_background,
+                HighlightTheme::default_dark().style.editor_background
+            );
+        });
+        // A light palette gets its own ramp and appearance.
+        cx.update(|cx| {
+            let component = install_for(cx, ThemeKey::ORBIT_LIGHT);
+            let app = *get(cx);
+            assert_eq!(app.mode, ThemeMode::Light);
+            assert_eq!(component.highlight_theme.appearance, ComponentMode::Light);
+            assert_eq!(
+                component
+                    .highlight_theme
+                    .style
+                    .syntax
+                    .keyword
+                    .as_ref()
+                    .and_then(|style| style.color),
+                Some(app.syn_keyword)
+            );
+            assert_eq!(
+                component.highlight_theme.style.editor_background,
+                Some(app.output_code_bg)
+            );
+        });
     }
 
     /// D8: `ActiveTheme` must serve the app's own token values, not one of
