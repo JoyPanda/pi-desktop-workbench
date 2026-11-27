@@ -7,9 +7,10 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. **Phase 2 step 1 implemented** (see §8's status table): gpui-ai 0.8.0 joins
-the graph and the tool cards' chrome is adopted; StreamingText/CodeBlock/CodeDiff/
-Thinking/ApprovalCard are not.
+hunks. **Phase 2 steps 1–2 recorded** (see §8.1–8.2): gpui-ai 0.8.0 joins the
+graph and the tool cards' chrome is adopted; `Thinking` was re-evaluated and stays
+bespoke (§8.2 records the version-specific blockers); StreamingText/CodeBlock/
+CodeDiff/ApprovalCard are not adopted.
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
@@ -244,9 +245,56 @@ What each checklist item earned:
 Consequences to know before the next component: the adopted chrome carries
 gpui-component's fixed type ramp (14/20) rather than the app's scaled type, and its
 `IconName` glyphs resolve through the asset multiplexer, so our artwork wins the 28
-shared names. Next candidate: `Thinking` (its own follow policy is the risk) or
-`CodeDiff` for the inline edit diff, which needs a patch generated from
-`oldText`/`newText`.
+shared names. Step 2 took `Thinking` and came back empty-handed (§8.2); the next
+candidate is `CodeDiff` for the inline edit diff, which needs a patch generated
+from `oldText`/`newText`.
+
+### 8.2 Phase 2 step 2 — the thinking card (re-evaluated, stays bespoke)
+
+`Thinking` was the next candidate because step 1 showed gpui-ai's chrome can be
+adopted without its body. Here it cannot: the card's header *is* the component's
+policy. Every chrome item this step set out to take — label, live clock, disclosure,
+progress state — is derived inside `Thinking` from `ProgressState` plus a
+`Duration`, and the component offers no caller text slot for any of it
+(`gpui-ai-0.8.0/src/thinking.rs:301-310`). D5 is a hard gate and the losses below
+are information, not polish, so the whole card stays bespoke — D7's pre-authorized
+outcome, and §8's rule that the checklist outranks the component set. No code
+changed for this step.
+
+The references are the 0.8.0 sources as published (the clone and the registry copy
+are identical), `src/thinking.rs` unless stated.
+
+| item | outcome | why |
+|---|---|---|
+| card label and elapsed text | **bespoke** | the title is built from `ProgressState` + `thought_for` (`:305-310`): English `"Thinking…"`, `"Thinking stopped"`, `"Thought for {:.0}s"`, `"Thoughts"`. The app's label is `tr!("transcript.thinking"`/`"transcript.thought")` plus `tr!("transcript.for_duration")` in 10 locales (`transcript_view.rs:3249-3263`), and its duration goes through localized spoken units (`format_duration`, `:5554`; `spoken_unit`, `:5580`) — "5 minutes 41 seconds", "12 Sekunden lang" |
+| live elapsed clock | **bespoke** | while `ProgressState::Running` the title is fixed to `"Thinking…"` and `thought_for` is ignored (`:306`), so the live clock from `format_working_elapsed` (`:5793`, fed by `step_thinking_duration`, `:3073`) has nowhere to go |
+| header layout | **bespoke** | one muted `typography.sm` line with a leading chevron when interactive (`:356-368`), against the app's semibold accent label, independently truncated muted timing and trailing chevron hugging content (`transcript_view.rs:3306-3368`). Step 1 accepted a fixed type ramp; this would also drop the color/weight split |
+| header/body split | **bespoke** | `toggle` and `.when(showing, body)` are one element tree inside the component (`:369-382`, `:515-533`). An empty trace would leave an empty bordered `v_flex` plus a `gap(xs)` in the card while the app's body sits outside, so disclosure and body visibility would only be loosely coupled — the opposite of `ToolGroup`, whose children are arbitrary elements |
+| collapse disclosure | **bespoke** | it cannot be taken apart from the title it wraps (previous row). The app keeps `thought_body_open`/`toggle_thought` over `CollapsedThoughts` (`:3099`, `:3113`): a streaming-open body is never stored, so the card collapses when the step ends |
+| progress/status vocabulary | **bespoke** | `StepStatus` belongs to structured `ThinkingStep`s (spinner `:411`, done dot `:422`); the app's reasoning is one opaque string with no steps, and `ProgressState::Failed` would add a failure state the live/settled mapping has no arm for (`thinking_is_live`, `:3091`) |
+| reasoning text | **bespoke** | `prose` renders through `TextView::markdown(...).selectable(true)` (`:392-398`): selectable only through the native layer the shell suppresses app-wide (D6), and markdown would interpret reasoning the app shows verbatim in the code font through `SelectableText` (`transcript_view.rs:3370-3453`) |
+| height cap | **bespoke** | `max_h(tokens.spacing.xxl * 4.0)` is 128px and lives on the *live preview* only (`:506`); a settled trace renders unbounded (`:504-512`), so long settled reasoning pushes the answer off-screen — the regression the 260px cap exists to prevent (`THINKING_MAX_HEIGHT`, `transcript_view.rs:129`, applied at `:3387`) |
+| independent follow policy | **bespoke** | `LivePreview` (`:205-269`) exists only while `Running && open` (`:333`), calls the tail from scroll position against the *line height* as slack (`:276`) instead of the app's 1px epsilon (`thinking_is_at_bottom`, `:3215`), and keeps no state when collapsed, so reopening always lands on the tail (`:328-332`) — the app's `ThinkingDetached` set survives a collapse and a collapsed card must never `scroll_to_bottom` (`:3277-3290`). The state also lives in keyed window state (`:335`), which D1 puts in the app |
+| wheel-gesture tail hold and residual handoff | **bespoke** | the live preview is a plain `overflow_y_scroll` with no `occlude` and no `on_scroll_wheel` hook (`:506-512`), so it cannot keep the transcript's wheel handler off, hand back leftover delta, or hold a trackpad flick on the card. The app keeps `occlude` (`:3398`), `chain_thinking_scroll` (`:3475`), `split_thinking_scroll` (`:3578`) and the `WheelGesture` hold (`:3661`, `:3755`) |
+
+What a future version would need to offer before this card is revisited — the
+blockers are version-specific and nameable, so check these first:
+
+1. a caller-supplied title (a text slot for the label and its `Duration`);
+2. an elapsed value honoured while `ProgressState::Running`, not only once settled;
+3. a disclosure adoptable apart from a body the component renders itself, on
+   `ToolGroup`'s arbitrary-children pattern;
+4. scroll hooks on the live preview (`occlude`, `on_scroll_wheel`) or an opt-out of
+   its own follow policy, so the app can chain the wheel and hold the gesture;
+5. follow state passed in by the app instead of held in keyed window state;
+6. a body cap that also applies to a settled trace.
+
+Family lock (D4) is what keeps these findings reproducible: `=0.8.0` pins the title
+derivation above, and a floated bump could silently change the answer either way.
+
+Nothing here moves a platform surface: the step added no code, so the card renders
+the same elements as before and the D10 Windows regression runbook still covers it
+unchanged.
 
 ## 9. Risks and stop-loss
 
