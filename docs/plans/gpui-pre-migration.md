@@ -7,10 +7,11 @@ confirmed 2026-11-27): the scroller's `Stale`/`invalidate` machinery and
 and the whole `third_party/gpui` 0.2.2 tree retired; the selection stack survives by
 D6's design, and the ~300-line theme/suppression bridge is Phase 2's to spend. Step 7
 pending: Windows regression (D10, owner has hardware) and human review of the fork
-hunks. **Phase 2 steps 1–2 recorded** (see §8.1–8.2): gpui-ai 0.8.0 joins the
-graph and the tool cards' chrome is adopted; `Thinking` was re-evaluated and stays
-bespoke (§8.2 records the version-specific blockers); StreamingText/CodeBlock/
-CodeDiff/ApprovalCard are not adopted.
+hunks. **Phase 2 steps 1–3 recorded** (see §8.1–8.3): gpui-ai 0.8.0 joins the
+graph and the tool cards' chrome is adopted; `Thinking` (§8.2) and the inline edit
+diff's `CodeDiff` (§8.3) were re-evaluated and stay bespoke, each with the
+version-specific blockers recorded; StreamingText and CodeBlock are not adopted
+(§1).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi` (the only crate that depends on gpui), `third_party/`,
 workspace `Cargo.toml`. `crates/orbit-rpc` is untouched.
@@ -245,9 +246,8 @@ What each checklist item earned:
 Consequences to know before the next component: the adopted chrome carries
 gpui-component's fixed type ramp (14/20) rather than the app's scaled type, and its
 `IconName` glyphs resolve through the asset multiplexer, so our artwork wins the 28
-shared names. Step 2 took `Thinking` and came back empty-handed (§8.2); the next
-candidate is `CodeDiff` for the inline edit diff, which needs a patch generated
-from `oldText`/`newText`.
+shared names. Step 2 took `Thinking` and came back empty-handed (§8.2); step 3 took
+`CodeDiff` for the inline edit diff and did the same (§8.3).
 
 ### 8.2 Phase 2 step 2 — the thinking card (re-evaluated, stays bespoke)
 
@@ -295,6 +295,77 @@ derivation above, and a floated bump could silently change the answer either way
 Nothing here moves a platform surface: the step added no code, so the card renders
 the same elements as before and the D10 Windows regression runbook still covers it
 unchanged.
+
+### 8.3 Phase 2 step 3 — the inline edit diff (CodeDiff re-evaluated, stays bespoke)
+
+The question this step was sent to answer first was §1's semantic mismatch: our
+inline diff *records* an edit the tool already applied, while `CodeDiff` is a
+proposal viewer — its module docs say "agents propose edits; people review them"
+(`gpui-ai-0.8.0/src/code_diff.rs:1-6`). **That risk is resolved in the component's
+favour, verified against the source**: it has a genuinely static mode.
+`reviewable` defaults to `false` and no handler is installed (`:500-511`);
+Accept / Reject mount only for `HunkReview::Pending` when `reviewable` is set *and*
+a handler exists (`:737-793`), every other arm yields nothing (`:795`); and the
+header's disclosure chevron is built only when a handler exists (`:565-594`). So
+`CodeDiff::new(..)` with no `on_event` paints a settled diff with no approval
+affordance and no toggle — the component *can* express "already applied".
+
+The other half of the decision rule is what fails. The chrome is **not separable
+from the body**: `CodeDiff`'s fields are `id`, `style`, `decoration`, `file`,
+`open`, `reviewable`, `on_event` (`:479-487`) — no children slot, unlike
+`ToolGroup` — and `render` builds the header *and* one `render_hunk` per hunk of
+`self.file` in one tree (`:596-683`). `open(false)` renders the header alone and
+drops the body, so "component draws headers, app draws the lines inside" — step 1's
+pattern — has no shape here; the only two options are "no diff" or "the component's
+diff". And that diff is the `TextView` wall §8.1 and §8.2 already hit twice. The
+whole inline diff therefore stays bespoke (D5 hard gate, D7's pre-authorized
+outcome). No code changed for this step.
+
+The references are the 0.8.0 sources as published (the clone and the registry copy
+are identical), `src/code_diff.rs` unless stated.
+
+| item | outcome | why |
+|---|---|---|
+| settled semantics (no pending approval) | **component is neutral — but not enough** | verified above: `reviewable=false` + no handler is a static viewer (`:500-511`, `:718-795`, `:565-594`). Nothing here blocks adoption; the rows below do |
+| chrome/body split (step 1's pattern) | **not on offer** | no children slot and one render tree (`:479-487`, `:596-683`); `open(false)` is all-or-nothing, so the app cannot supply the rows while the component draws the frame |
+| file header (path, counts, copy) | **information change** | the header shows the path, a `+N −M` pair from the parsed patch and a `Clipboard` exporting `to_unified()` (`:596-641`, `stats()` `:293-300`). The card header from step 1 already carries the devicon + path preview and the delta chip (`transcript_view.rs:4109`, `:4227-4250`, `:4257`), and that chip counts **raw** `oldText`/`newText` lines (`tool_line_stats`, `transcript.rs:857-873`) while `DiffStats` counts only what the LCS classifies as changed (`code_diff.rs:181-192`) — an edit that keeps any line would show two different `+N −M` pairs inside one card. The component also wraps itself in `.card_frame(cx)` (`:667`), a second border and radius inside the tool card |
+| hunk headers between multiple edits | **information change** | `edit` carries `edits[]`, and the app joins them with a 9px hairline `Break` row (`transcript_view.rs:4886-4893`, `:5101-5108`). The component can only express that as separate hunks, each mounting a header row with a `@@`-style caption (`:798-816`) — a new line of chrome per edit where we paint a rule |
+| line layout, gutters, wrapping | **behavior change** | our rows wrap (`whitespace_normal`, "the diff must stay readable at any pane width", `transcript_view.rs:5151-5159`), are `min_h(code_px(18))` at `code_px(13)`, and carry a 24px `+`/`-` gutter plus a 2px colored left edge (`:5131-5149`). The component is `whitespace_nowrap` with a per-hunk `overflow_x_scroll` beside a fixed `LINE_HEIGHT = Rems(1.5)` gutter of two number columns and a sign column (`code_diff.rs:890-903`, `:40-48`, `:834-871`). Long lines become a horizontal scrollbar instead of wrapping, the sign gutter becomes a line-number gutter, and the left edge has no counterpart |
+| fold, preview and paint cap | **bespoke** | >40 rows folds to a 24-row preview with a "Show all N lines" / "Show less" toggle, and expanding paints at most 400 rows with the remainder named on the toggle row (`transcript_view.rs:154-156`, `:5006-5017`, `:5030-5093`), so one virtualized transcript row stays bounded. The component's only disclosure is `open` (`code_diff.rs:513-519`) over a body that renders every hunk, so a 5000-line `write` would paint and lay out in full — the unbounded-row regression the cap exists to prevent |
+| copy payload | **bespoke** | our header button copies `edit_patch_text` — markers only, no file or `@@` headers — and a test pins it byte-for-byte (`-let a = 1;\n+let a = 2;\n`; `transcript_view.rs:4976-4994`, `:9308`). The component's `Clipboard` exports `to_unified()`, `--- a/{old}` / `+++ b/{path}` and every `@@` header included (`code_diff.rs:307-315`, `:641`), so adopting it would change the clipboard text and break that contract |
+| selectable lines | **bespoke** | each row is a `SelectableText` fed by `diff_row_text` into the app's selection stack, its copy text the row including the marker (`transcript_view.rs:5183-5199`); the app's stack is what the shell keeps native selection suppressed in favour of (`main_window.rs:35`, regression test `root_native_selection_stays_inert_while_the_app_owns_selection`, `:307`). The component's body is `TextView::markdown(..).selectable(true)` (`code_diff.rs:900-902`) — the same wall §8.1 recorded for tool output and §8.2 for reasoning: under the suppression a drag over an adopted body copies nothing |
+| change tints and syntax colors | **partly adoptable, mostly not** | syntax colors would actually survive: step 1 bridged the app's `syn_*` ramp into gpui-component's `highlight_theme` (`theme/component.rs:73`, test at `:323`), so the code inside a `TextView` would carry our tokens. The row treatment would not: our washes are mode-specific — body 0.18 dark / 0.12 light, gutter 0.24 / 0.15 — behind a 2px colored edge (`transcript_view.rs:5114-5149`, `:5167-5181`), against a flat `opacity(0.12)` in both modes and no edge (`code_diff.rs:821-833`). D8 is "no visible color drift"; a light-theme diff would visibly change |
+| measure stability | **bespoke** | the fold toggle calls `scroller.remeasure_toggle(key.0)` so the virtualized row re-measures, and each row is a `min_h` around text that may wrap (`transcript_view.rs:5084`, `:5134`). The component's tint column and number gutter are fixed-height rows laid out *beside* the code (`code_diff.rs:818-833`), which is exactly why it cannot wrap: one wrapped line would desync the tints and the numbers from the text |
+
+The alternative of taking only `DiffFile::from_unified` as a parser was considered and
+rejected: our rows are built from the tool's own text through
+`crate::turn_review::diff_line_ops` (`transcript_view.rs:4937-4974`), not from a
+patch, so the parser would need a patch generated first and re-parsed to say what
+`line_diff` already says — no information and no code removed.
+
+What a future version would need to offer before this diff is revisited — every
+blocker here is version-specific and nameable, so check these first:
+
+1. a parts split for the hunk body on `ToolGroup`'s arbitrary-children pattern, so
+   the app can supply its own rows while the component draws the frame (or at least
+   a header-only mode that does not mean "no diff");
+2. a wrapping row layout, or a per-hunk opt-out of the fixed `LINE_HEIGHT` tint and
+   number columns, so wrapped lines keep their tints and gutters aligned;
+3. stats the caller supplies, or none — the card's own chip must not be contradicted
+   by a second pair of numbers computed differently;
+4. a caller-supplied copy payload instead of `to_unified()`, so a copy affordance
+   can keep its existing bytes;
+5. a fold/preview/paint cap, or a body the app can truncate by row count while the
+   chrome stays;
+6. selectable rows that register with the app's selection stack (the §8.1/§8.2 wall,
+   and the one that has blocked every component so far).
+
+Family lock (D4) is what keeps these findings reproducible: `=0.8.0` pins the field
+set, the render tree and the TextView body above, and a floated bump could silently
+change the answer either way. Nothing here moves a platform surface: the step added
+no code, so the inline diff renders the same elements as before and the D10 Windows
+regression runbook still covers it unchanged. The next candidate from §8's set is
+`ApprovalCard`, then `StatusBadge` and `TodoList`.
 
 ## 9. Risks and stop-loss
 
