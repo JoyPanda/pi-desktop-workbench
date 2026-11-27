@@ -2989,85 +2989,42 @@ fn render_activity_group(
         .sum::<usize>()
         .saturating_sub(1);
     let key = (ix, range.start);
-    let mut group = div()
-        .debug_selector(move || format!("activity-group-{ix}-{}", key.1))
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(DynamicSpacing::Base04.px(&theme))
-        // Let the summary chip hug its content so it reads as a control
-        // instead of a full-width band across the answer column.
-        .items_start()
-        .child(
-            button_frame(
-                div().id(ElementId::NamedInteger(
-                    "activity-toggle".into(),
-                    ((ix as u64) << 20) | range.start as u64,
-                )),
-                &theme,
-                ButtonSize::Medium,
-            )
-            .min_w_0()
-            .max_w_full()
-            // Same content inset as the thought card (`Base12`), so the
-            // summary label and "Thought" share one left edge. `button_frame`
-            // pads a Medium control with `Base08`; this replaces that.
-            .px(DynamicSpacing::Base12.px(&theme))
-            // Raised fill + hairline = DESIGN.md's chip treatment: the
-            // open state steps the border up for emphasis.
-            .raised(theme.surface_elevated, &theme)
-            .border_1()
-            .border_color(if open {
-                theme.border_strong
-            } else {
-                theme.border
-            })
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .raised(theme.surface_hover, &theme)
-                    .text_color(theme.text_primary)
-            })
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text_secondary)
-                    .child(title),
-            )
-            .child(glyph(
-                if open {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                },
-                IconSize::XSmall.px(&theme),
-                theme.text_muted,
-            ))
-            .on_click({
-                let expanded_activities = expanded_activities.clone();
-                let scroller = scroller.clone();
-                move |_, _, cx| {
-                    let mut map = expanded_activities.borrow_mut();
-                    let next = !map.get(&key).copied().unwrap_or(false);
-                    map.insert(key, next);
-                    scroller.remeasure_toggle(ix);
-                    cx.refresh_windows();
-                }
-            }),
-        );
+    let count = steps.iter().map(|step| step.tools.len()).sum::<usize>();
+    // gpui-ai's `ToolGroup` folds the run: its header carries the chevron, the
+    // app's counted title and the call count, and it emits the toggle the app
+    // maps back onto `ExpandedActivities`. Its children are arbitrary elements,
+    // so the cards below stay app-rendered — which is what lets the group's
+    // body be adopted while every card's body keeps the app's selection.
+    let mut group = gpui_ai_tool::ToolGroup::new(SharedString::from(format!(
+        "activity-{ix}-{}",
+        key.1
+    )))
+    .title(title)
+    .count(count)
+    .active(live)
+    // The app owns the state; the component only proposes the next value.
+    .open(open)
+    .on_event({
+        let expanded_activities = expanded_activities.clone();
+        let scroller = scroller.clone();
+        move |event: &gpui_ai_tool::ToolGroupEvent, _window, cx| {
+            // `Toggled` is the group's only interaction: an expansion-state
+            // request the app performs.
+            let gpui_ai_tool::ToolGroupEvent::Toggled { open, .. } = event;
+            expanded_activities.borrow_mut().insert(key, *open);
+            scroller.remeasure_toggle(ix);
+            cx.refresh_windows();
+        }
+    })
+    // Let the summary hug its content so it reads as a control instead of a
+    // full-width band across the answer column; the cards below keep their
+    // own full width.
+    .items_start();
 
     if open {
         let mut body = div()
             .w_full()
             .min_w_0()
-            .ml(DynamicSpacing::Base06.px(&theme))
-            .pl(DynamicSpacing::Base12.px(&theme))
-            .pb(px(2.))
-            .border_l_1()
-            .border_color(theme.border)
             .flex()
             .flex_col()
             .gap(DynamicSpacing::Base08.px(&theme));
@@ -3101,8 +3058,12 @@ fn render_activity_group(
         }
         group = group.child(body);
     }
-
-    group
+    // The app addresses the row by this selector (tests and nothing else).
+    div()
+        .debug_selector(move || format!("activity-group-{ix}-{}", key.1))
+        .w_full()
+        .min_w_0()
+        .child(group)
 }
 
 /// How long a step's reasoning took. Live runs carry the measured value on
@@ -12348,6 +12309,79 @@ mod tests {
             (px(0.)..px(100.)).contains(&(height - last_tool.bottom())),
             "only the footer and row padding should follow the settled work"
         );
+    }
+
+    /// Phase 2 step 4: a tool run folds through gpui-ai's `ToolGroup`. The
+    /// group's header is the component's (chevron, title, call count) and the
+    /// cards it reveals are the app's own, because the group's children are
+    /// arbitrary elements — which is what keeps an adopted group from
+    /// costing the cards their app-owned selection and copy.
+    #[gpui::test]
+    fn adopted_tool_group_folds_the_apps_cards(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![Step {
+                tools: vec![
+                    bash_call(Some("all green"), false),
+                    bash_call(Some("still green"), false),
+                ],
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+        }]));
+        let paint = |cx: &mut gpui::VisualTestContext, open_work: bool| {
+            let scroller = MessageScrollerState::new(messages.borrow().len());
+            let view = cx.update(|_, cx| {
+                cx.new(|_| SelectTestView {
+                    messages: messages.clone(),
+                    state: state.clone(),
+                    scroller,
+                    main_width: px(900.),
+                    open_work,
+                    live: false,
+                })
+            });
+            cx.draw(
+                point(px(0.), px(0.)),
+                gpui::size(px(900.), px(900.)),
+                |_, _| view.clone().into_any_element(),
+            );
+        };
+
+        // Closed: the component's header stands alone and the cards it would
+        // reveal are not in the tree.
+        paint(cx, false);
+        let group = cx
+            .debug_bounds("activity-group-0-0")
+            .expect("the app still owns the row slot");
+        let header = cx
+            .debug_bounds("tool-group-toggle-activity-0-0")
+            .expect("the group's header is gpui-ai's ToolGroup");
+        assert!(header.left() >= group.left(), "{header:?} in {group:?}");
+        assert!(header.right() <= group.right(), "{header:?} in {group:?}");
+        assert!(
+            header.size.width < group.size.width,
+            "the summary hugs its label instead of banding the column: {header:?}"
+        );
+        assert!(
+            cx.debug_bounds("tool-card-0-0").is_none(),
+            "a closed group paints no cards"
+        );
+
+        // Open: the same header, with the app's cards as the component's
+        // children. Their output is still selectable (the card test above).
+        paint(cx, true);
+        assert!(cx.debug_bounds("tool-group-calls-activity-0-0").is_some());
+        assert!(cx.debug_bounds("tool-card-0-0").is_some());
+        assert!(cx.debug_bounds("tool-card-0-1").is_some());
     }
 
     /// One call with a captured result, for the card tests below.
