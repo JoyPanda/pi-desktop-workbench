@@ -121,12 +121,12 @@ pub(crate) fn inline_runs(
             color,
             background_color: span.code.then_some(theme.inline_code_bg),
             underline: span.link.is_some().then(|| UnderlineStyle {
-                thickness: px(1.),
+                thickness: BORDER_WIDTH,
                 color: None,
                 wavy: false,
             }),
             strikethrough: span.strikethrough.then(|| StrikethroughStyle {
-                thickness: px(1.),
+                thickness: BORDER_WIDTH,
                 color: None,
             }),
         };

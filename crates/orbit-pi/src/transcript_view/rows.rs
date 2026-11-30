@@ -892,7 +892,12 @@ pub(crate) fn user_file_chip(
             div()
                 .debug_selector(move || format!("user-file-tile-{ix}-{file_ix}"))
                 .flex_none()
-                .child(file_icon_tile(cx, path, theme.ui_px(20.), theme)),
+                .child(file_icon_tile(
+                    cx,
+                    path,
+                    conversation::file_chip_tile_size(&theme),
+                    theme,
+                )),
         )
         // A deep path is clipped, never allowed to push the bubble past its
         // reading column; the full text still rides the selection and copy.

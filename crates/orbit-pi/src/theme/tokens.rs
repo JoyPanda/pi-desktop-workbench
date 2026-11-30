@@ -1592,6 +1592,12 @@ pub mod conversation {
         theme.ui_px(216.)
     }
 
+    /// The file-type tile inside a sent prompt's chip (the same tile the
+    /// composer tray draws).
+    pub fn file_chip_tile_size(theme: &Theme) -> Pixels {
+        theme.ui_px(20.)
+    }
+
     /// A code block's title strip. Taller than gpui-ai's code header (which
     /// is `px(md) py(xs)` around an extra-small label) because it also seats
     /// the 22px copy control on the same row.
