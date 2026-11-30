@@ -1,7 +1,10 @@
 # Plan — Split transcript_view, restyle it on gpui-ai's grammar, share the display logic
 
-**Status:** Approved plan (grill session 2026-11-27). Not started. Implementation on a
-new branch stacked on `feat/gpui-pre-foundation`.
+**Status:** Steps 1–3 implemented on `feat/transcript-split-style` (split: 11
+commits; style pass: 11 commits on `conversation` tokens; dock tool cards:
+`41980ea`). Suite 1563/0/7 on macOS. Outstanding: the owner's visual acceptance
+(D8) and the dock-selection decision (§5.1); the migration branch's Windows gate
+still precedes any merge (D9).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi/src/transcript_view.rs` (12,898 lines), its 9 external
 consumers, `theme/tokens.rs`, `app/subagent_ui.rs`. No palette change, no motion work.
@@ -175,6 +178,22 @@ the shared protocol; the dock keeps its own scroller and expand state (D4).
 
 **Acceptance:** dock tool messages render as cards with working select/copy; text
 messages unchanged; tests green; owner visual acceptance.
+
+### 5.1 Implementation note — the selection premise was wrong
+
+Step 3 found that the dock has **no selection wiring at all**: `register_text_selection`
+is called only by the main transcript (`rows.rs`), the dock never sets a `TextScope`,
+and its markdown renders through the `InteractiveText` (links-only) branch. Dock text
+was not selectable before this step, so the card chrome introduces no regression —
+but "working select/copy" for dock tool text is NOT delivered by Step 3 and cannot be
+without new infrastructure: a dock-local `TextSelectionState`, a `TextScope` bracket
+around dock paint, and a registration path generalized beyond `ChatMessage`
+(`register_text_selection` takes `Rc<RefCell<Vec<ChatMessage>>>` for copy assembly).
+That is a separate, owner-decided chunk (it touches the selection leaf's API); until
+then the dock's copy affordance is unchanged from before. The card chrome itself
+landed as planned: `render_dock_tool_card` / `render_dock_tool_output` in `tool_card.rs`,
+`dock_tool_snapshot` capped at name + error flag, `tool_card_identity` namespaced ids
+(`dock-tool-N` vs `tool-N`), row sequence and scroll math untouched.
 
 ## 6. Risks
 
