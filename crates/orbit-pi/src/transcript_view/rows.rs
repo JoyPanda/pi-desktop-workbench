@@ -2,7 +2,7 @@
 //! assistant rows, the summary/notice cards, and the step predicates that
 //! decide what a row folds.
 
-use std::time::{Duration, Instant};
+use std::{rc::Rc, time::{Duration, Instant}};
 use gpui::{
     AnyElement,
     ElementId,
@@ -48,7 +48,9 @@ use super::helpers::{glyph, snippet, toggle_index};
 use super::nav::{NAVIGATION_RAIL_MIN_MAIN_WIDTH, render_navigation_rail};
 use super::prose::{TableBreakout, render_prose, table_breakout_for, ui_font};
 use super::selection::{
+    MessageText,
     SelectableText,
+    TRANSCRIPT_MENU_IDS,
     TextScope,
     TextScopeGuard,
     highlight_runs,
@@ -81,7 +83,19 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
     // right-click menu need them after the list (and its rows) have captured
     // the originals.
     let events_selection = text_selection.clone();
-    let events_messages = messages.clone();
+    // The protocol takes a lookup, not the message list: `Copy Message` reads
+    // the live turn text through this closure, like the dock reads its own
+    // inspect window.
+    let events_message_text: MessageText = {
+        let messages = messages.clone();
+        Rc::new(move |ix| {
+            messages
+                .borrow()
+                .get(ix)
+                .map(ChatMessage::text)
+                .unwrap_or_default()
+        })
+    };
     let menu_selection = text_selection.clone();
     let streaming = view.streaming.clone();
     let stream_started = view.stream_started.clone();
@@ -376,14 +390,14 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
     // freezing at the edge.
     let events = {
         let state = events_selection;
-        let messages = events_messages;
+        let message_text = events_message_text;
         canvas(
             // One hitbox for the whole panel: `is_hovered` respects occluding
             // overlays (the find bar, popovers), so presses there never start
             // a selection behind them.
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
             move |bounds, hitbox, window, _| {
-                register_text_selection(state, messages, bounds, hitbox, window);
+                register_text_selection(state, message_text, bounds, hitbox, window);
             },
         )
         .absolute()
@@ -423,7 +437,12 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
         ));
     let menu = menu_selection.borrow().menu.clone();
     if let Some(menu) = menu {
-        panel = panel.child(text_selection_menu(&menu, menu_selection, theme));
+        panel = panel.child(text_selection_menu(
+            &menu,
+            menu_selection,
+            theme,
+            TRANSCRIPT_MENU_IDS,
+        ));
     }
     panel
 }
