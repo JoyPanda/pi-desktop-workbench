@@ -16,13 +16,17 @@ use gpui::{
     TextRun,
     div,
     prelude::*,
-    px,
 };
 use crate::app::{TipExt, icon_button_frame};
 use crate::highlight::{self, Token};
 use crate::message_scroller::MessageScrollerState;
 use crate::theme::{self, Theme};
-use crate::theme::tokens::{ButtonSize, DynamicSpacing, IconSize, TextSize, panel};
+use crate::theme::tokens::{
+    ButtonSize,
+    DynamicSpacing,
+    IconSize,
+    conversation::{self, Role},
+};
 
 use super::helpers::{glyph};
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
@@ -99,7 +103,7 @@ pub(crate) fn render_code_block(
     let header = div()
         .w_full()
         .min_w_0()
-        .h(px(34.))
+        .h(conversation::code_header_height(&theme))
         .px(DynamicSpacing::Base12.px(&theme))
         .flex()
         .items_center()
@@ -107,18 +111,13 @@ pub(crate) fn render_code_block(
         .bg(theme.output_code_header_bg)
         // The title strip is the card's first child; gpui clips children to a
         // rectangle, so the strip carries the card's top radius itself.
-        .rounded_t(panel::RADIUS.px(&theme))
+        .rounded_t(conversation::card_radius(&theme))
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(conversation::hairline(&theme))
         .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .truncate()
-                .text_size(TextSize::Small.px(&theme))
-                .line_height(theme.ui_px(15.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.output_code_header_fg)
+            Role::Label
+                .of(&theme)
+                .apply(div().min_w_0().flex_1().truncate().text_color(theme.output_code_header_fg))
                 .child(label),
         )
         .child(copy_button);
@@ -136,10 +135,10 @@ pub(crate) fn render_code_block(
     let mut card = div()
         .w_full()
         .min_w_0()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
-        .bg(theme.output_code_bg)
+        .bg(conversation::inset_fill(&theme))
         .overflow_hidden()
         .child(header)
         .child(code_lines_body(
@@ -165,16 +164,14 @@ pub(crate) fn render_code_block(
                     (ix as u64) << 32 | block_key as u64,
                 ))
                 .w_full()
-                .h(px(30.))
+                .h(conversation::code_fold_height(&theme))
                 .px(DynamicSpacing::Base12.px(&theme))
                 .border_t_1()
-                .border_color(theme.border)
+                .border_color(conversation::hairline(&theme))
                 .flex()
                 .items_center()
                 .gap(DynamicSpacing::Base06.px(&theme))
                 .cursor_pointer()
-                .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_secondary)
                 .hover(|style| style.bg(theme.surface_hover).text_color(theme.text_primary))
                 .child(label)
@@ -277,17 +274,18 @@ pub(crate) fn code_lines_body(
         .items_start()
         .overflow_x_scroll()
         .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .px(DynamicSpacing::Base16.px(&theme))
-                .pt(DynamicSpacing::Base08.px(&theme))
-                .pb(DynamicSpacing::Base12.px(&theme))
-                .font_family(theme::code_font_family())
-                .text_size(theme.code_block_px())
-                .line_height(theme.code_block_line_px())
-                .text_color(theme.output_code_fg)
+            Role::Mono.of(&theme).apply(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    // The body is the card's inset: `p(md)` on the code plane
+                    // the card is already filled with, so the panel rhythm is
+                    // the same one a tool card's detail body uses.
+                    .p(conversation::inset_padding(&theme))
+                    .font_family(theme::code_font_family())
+                    .text_color(theme.output_code_fg),
+            )
                 .children(lines.iter().enumerate().map(|(line_ix, line)| {
                     let line_id = ElementId::NamedInteger(
                         "code-line".into(),
@@ -341,24 +339,19 @@ pub(crate) fn render_mermaid_block(
     let header = div()
         .w_full()
         .min_w_0()
-        .h(px(34.))
+        .h(conversation::code_header_height(&theme))
         .px(DynamicSpacing::Base12.px(&theme))
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
         .bg(theme.output_code_header_bg)
-        .rounded_t(panel::RADIUS.px(&theme))
+        .rounded_t(conversation::card_radius(&theme))
         .border_b_1()
-        .border_color(theme.border)
+        .border_color(conversation::hairline(&theme))
         .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .truncate()
-                .text_size(TextSize::Small.px(&theme))
-                .line_height(theme.ui_px(15.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.output_code_header_fg)
+            Role::Label
+                .of(&theme)
+                .apply(div().min_w_0().flex_1().truncate().text_color(theme.output_code_header_fg))
                 .child(tr!("transcript_view.mermaid_diagram")),
         )
         .child(copy_button);
@@ -381,7 +374,7 @@ pub(crate) fn render_mermaid_block(
             .child(
                 div()
                     .flex_none()
-                    .p(DynamicSpacing::Base16.px(&theme))
+                    .p(conversation::inset_padding(&theme))
                     .child(crate::mermaid::render_diagram(&diagram, theme)),
             )
             .into_any_element()
@@ -399,16 +392,14 @@ pub(crate) fn render_mermaid_block(
         ))
         .w_full()
         .min_w_0()
-        .h(px(30.))
+        .h(conversation::code_fold_height(&theme))
         .px(DynamicSpacing::Base12.px(&theme))
         .border_t_1()
-        .border_color(theme.border)
+        .border_color(conversation::hairline(&theme))
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base06.px(&theme))
         .cursor_pointer()
-        .text_size(TextSize::Small.px(&theme))
-        .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.text_secondary)
         .hover(|style| style.bg(theme.surface_hover).text_color(theme.text_primary))
         .child(toggle_label)
@@ -436,10 +427,10 @@ pub(crate) fn render_mermaid_block(
     div()
         .w_full()
         .min_w_0()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
-        .bg(theme.output_code_bg)
+        .bg(conversation::inset_fill(&theme))
         .overflow_hidden()
         .child(header)
         .child(body)
