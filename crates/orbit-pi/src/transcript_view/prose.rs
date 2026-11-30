@@ -38,7 +38,13 @@ use crate::markdown::{
 };
 use crate::message_scroller::MessageScrollerState;
 use crate::theme::{self, Theme, TypeScale};
-use crate::theme::tokens::{DynamicSpacing, IconSize, Radius, TextSize, panel};
+use crate::theme::tokens::{
+    BORDER_WIDTH,
+    DynamicSpacing,
+    IconSize,
+    Radius,
+    conversation::{self, BlockGap, Role, TextRole},
+};
 
 use super::code::{render_code_block};
 use super::helpers::{glyph};
@@ -194,21 +200,19 @@ pub(crate) fn ui_font() -> Font {
 /// let the next wrapped line paint through the previous wash.
 pub(crate) fn paragraph_text(
     text: &RichText,
-    size: f32,
-    line_height: f32,
-    weight: FontWeight,
+    role: TextRole,
     color: Hsla,
     key: ElementId,
     theme: Theme,
 ) -> impl IntoElement {
-    let (body, runs, links, marks) = inline_runs(&text.spans, weight, color, theme);
-    let wrapper = div()
-        .w_full()
-        .min_w_0()
-        .whitespace_normal()
-        .text_size(theme.ui_px(size))
-        .line_height(theme.ui_px(line_height))
-        .text_color(color);
+    let (body, runs, links, marks) = inline_runs(&text.spans, role.weight, color, theme);
+    let wrapper = role.apply(
+        div()
+            .w_full()
+            .min_w_0()
+            .whitespace_normal()
+            .text_color(color),
+    );
     if let Some(scope) = text_scope() {
         // The font's arrow would pick a fallback/emoji face; the hugeicon
         // paints crisper and on-theme (see `paint_link_mark`).
@@ -341,21 +345,16 @@ pub(crate) fn veil_split<'a>(text: &'a str, generation: u64) -> Option<(&'a str,
 
 /// Gap the unsplit body would have put above the veiled tail. Each half is
 /// its own column, so the tail's first block would otherwise sit flush.
-pub(crate) fn veil_boundary_gap(text: &str, generation: u64) -> f32 {
+pub(crate) fn veil_boundary_gap(text: &str, generation: u64) -> Option<BlockGap> {
     let blocks = parse_blocks_cached(text, generation);
-    let Some(start) = unclosed_block_start(&blocks) else {
-        return 0.0;
-    };
-    let Some(pos) = blocks
+    let start = unclosed_block_start(&blocks)?;
+    let pos = blocks
         .iter()
-        .position(|block| block.source.start == start)
-    else {
-        return 0.0;
-    };
+        .position(|block| block.source.start == start)?;
     if pos == 0 {
-        return 0.0;
+        return None;
     }
-    block_gap(&blocks[pos - 1].kind, &blocks[pos].kind)
+    Some(block_gap(&blocks[pos - 1].kind, &blocks[pos].kind))
 }
 
 /// The reading column a table is fitted to.
@@ -429,7 +428,7 @@ pub(crate) fn render_prose(
                     div()
                         .w_full()
                         .min_w_0()
-                        .when(gap > 0.0, |node| node.mt(px(gap)))
+                        .when_some(gap, |node, gap| node.mt(gap.px(&theme)))
                         .child(render_prose_body(
                             tail,
                             ix,
@@ -481,14 +480,14 @@ pub(crate) fn render_prose_body(
     generation: u64,
 ) -> impl IntoElement + use<> {
     let blocks = parse_blocks_cached(text, generation);
-    let gaps: Vec<f32> = blocks
+    let gaps: Vec<Option<BlockGap>> = blocks
         .iter()
         .enumerate()
         .map(|(i, block)| {
             if i == 0 {
-                0.0
+                None
             } else {
-                block_gap(&blocks[i - 1].kind, &block.kind)
+                Some(block_gap(&blocks[i - 1].kind, &block.kind))
             }
         })
         .collect();
@@ -523,7 +522,7 @@ pub(crate) fn render_prose_body(
                             node.w(px(plan.outer)).max_w_full()
                         },
                     )
-                    .when(gap > 0.0, |node| node.mt(px(gap)))
+                    .when_some(gap, |node, gap| node.mt(gap.px(&theme)))
                     .child(render_block(
                         &block.kind,
                         ix,
@@ -613,25 +612,26 @@ pub(crate) fn render_subagent_markdown(
     )
 }
 
-/// Vertical space to place *above* `next`, given `prev`. More room above a
-/// heading than below it, tight joins for lists and their introducer, and a
-/// clear break around code and tables (the brief's rhythm table).
-pub(crate) fn block_gap(prev: &Block, next: &Block) -> f32 {
+/// Vertical space to place *above* `next`, given `prev`, on the conversation
+/// rhythm's 8/12/16 scale. More room above a heading than below it, a list
+/// hugging the paragraph that introduces it, and a clear section break
+/// around code, quotes, alerts, tables and rules.
+pub(crate) fn block_gap(prev: &Block, next: &Block) -> BlockGap {
     use Block::{Alert, Code, Heading, Image, List, Paragraph, Quote, Rule, Table};
     match (prev, next) {
-        (_, Heading(..)) => 20.0,
-        (Heading(..), _) => 8.0,
-        (Paragraph(..), Paragraph(..)) => 14.0,
-        (_, Code(..)) => 12.0,
-        (Code(..), _) => 14.0,
-        (_, List(..)) => 10.0,
-        (List(..), _) => 14.0,
-        (_, Quote(..)) | (Quote(..), _) => 12.0,
-        (_, Alert(..)) | (Alert(..), _) => 12.0,
-        (_, Table { .. }) | (Table { .. }, _) => 14.0,
-        (Rule, _) => 14.0,
-        (_, Image { .. }) | (Image { .. }, _) => 14.0,
-        _ => 10.0,
+        // A heading opens a section above it and hugs its own body below.
+        (_, Heading(..)) => BlockGap::Break,
+        (Heading(..), _) => BlockGap::Tight,
+        (Paragraph(..), Paragraph(..)) => BlockGap::Section,
+        (_, Code(..)) | (Code(..), _) => BlockGap::Section,
+        (_, List(..)) => BlockGap::Tight,
+        (List(..), _) => BlockGap::Section,
+        (_, Quote(..)) | (Quote(..), _) => BlockGap::Section,
+        (_, Alert(..)) | (Alert(..), _) => BlockGap::Section,
+        (_, Table { .. }) | (Table { .. }, _) => BlockGap::Section,
+        (Rule, _) => BlockGap::Section,
+        (_, Image { .. }) | (Image { .. }, _) => BlockGap::Section,
+        _ => BlockGap::Tight,
     }
 }
 
@@ -654,9 +654,7 @@ pub(crate) fn render_block(
     match block {
         Block::Paragraph(text) => paragraph_text(
             text,
-            theme.type_scale.body,
-            theme.type_scale.body_line,
-            FontWeight::NORMAL,
+            Role::Prose.of(&theme),
             ink,
             md_id(ix, salt, block_ix, 0),
             theme,
@@ -672,9 +670,11 @@ pub(crate) fn render_block(
             };
             paragraph_text(
                 text,
-                size,
-                line_height,
-                FontWeight::SEMIBOLD,
+                TextRole {
+                    size: theme.ui_px(size),
+                    line_height: theme.ui_px(line_height),
+                    weight: FontWeight::SEMIBOLD,
+                },
                 theme.output_heading,
                 md_id(ix, salt, block_ix, 0),
                 theme,
@@ -695,7 +695,11 @@ pub(crate) fn render_block(
             scroller,
         )
         .into_any_element(),
-        Block::Rule => div().w_full().h(px(1.)).bg(theme.border).into_any_element(),
+        Block::Rule => div()
+            .w_full()
+            .h(BORDER_WIDTH)
+            .bg(conversation::hairline(&theme))
+            .into_any_element(),
         Block::Alert(kind, children) => render_alert(
             *kind,
             render_children(
@@ -721,7 +725,7 @@ pub(crate) fn render_block(
             .border_color(theme.output_quote_border)
             .bg(theme.output_quote_bg)
             .rounded_r(Radius::Large.px(&theme))
-            .pl(px(14.))
+            .pl(DynamicSpacing::Base12.px(&theme))
             .pr(DynamicSpacing::Base12.px(&theme))
             .py(DynamicSpacing::Base08.px(&theme))
             .flex()
@@ -795,7 +799,7 @@ pub(crate) fn render_markdown_image(
             // `max_w_full` clamps the width. A definite height (including 0)
             // makes gpui compute the width *from* it instead — 0 × ratio —
             // and the loaded image collapses to nothing.
-            .rounded(panel::RADIUS.px(&theme))
+            .rounded(conversation::card_radius(&theme))
             .border_1()
             .border_color(theme.border)
             .object_fit(ObjectFit::Contain)
@@ -816,11 +820,10 @@ pub(crate) fn markdown_image_fallback(alt: &str, theme: Theme) -> AnyElement {
     div()
         .px(DynamicSpacing::Base08.px(&theme))
         .py(DynamicSpacing::Base08.px(&theme))
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
-        .text_size(TextSize::Small.px(&theme))
         .text_color(theme.text_muted)
         .child(label)
         .into_any_element()
@@ -882,10 +885,10 @@ pub(crate) fn render_alert(kind: AlertKind, body: Vec<AnyElement>, theme: Theme)
     div()
         .w_full()
         .min_w_0()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .bg(color.opacity(0.08))
         .px(DynamicSpacing::Base12.px(&theme))
-        .py(px(10.))
+        .py(DynamicSpacing::Base12.px(&theme))
         .flex()
         .flex_col()
         .gap(DynamicSpacing::Base06.px(&theme))
@@ -896,11 +899,9 @@ pub(crate) fn render_alert(kind: AlertKind, body: Vec<AnyElement>, theme: Theme)
                 .gap(DynamicSpacing::Base08.px(&theme))
                 .child(glyph(kind.icon(), IconSize::Small.px(&theme), color))
                 .child(
-                    div()
-                        .text_size(TextSize::Small.px(&theme))
-                        .line_height(theme.ui_px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color)
+                    Role::Label
+                        .of(&theme)
+                        .apply(div().text_color(color))
                         .child(kind.label()),
                 ),
         )
@@ -926,14 +927,13 @@ pub(crate) fn render_list_item(
             } else {
                 "•".to_string()
             };
-            div()
-                .text_size(theme.body_px())
-                .line_height(theme.body_line_px())
-                .text_color(if item.ordered {
+            Role::Prose
+                .of(&theme)
+                .apply(div().text_color(if item.ordered {
                     theme.text_primary
                 } else {
                     theme.text_muted
-                })
+                }))
                 .child(text)
                 .into_any_element()
         }
@@ -949,11 +949,11 @@ pub(crate) fn render_list_item(
         .min_w_0()
         .flex()
         .items_start()
-        .pl(px(20. + 20. * item.depth as f32))
+        .pl(conversation::list_marker_width(&theme) * (1. + item.depth as f32))
         .child(
             div()
                 .flex_none()
-                .w(px(20.))
+                .w(conversation::list_marker_width(&theme))
                 .flex()
                 .items_center()
                 .justify_start()
@@ -961,9 +961,7 @@ pub(crate) fn render_list_item(
         )
         .child(div().min_w_0().flex_1().child(paragraph_text(
             &item.text,
-            theme.type_scale.body,
-            theme.type_scale.body_line,
-            FontWeight::NORMAL,
+            Role::Prose.of(&theme),
             text_color,
             md_id(ix, salt, block_ix, sub),
             theme,
@@ -975,10 +973,9 @@ pub(crate) fn render_list_item(
 /// when open. The `action_fg` check color stays legible on the fill in both
 /// appearances.
 pub(crate) fn task_checkbox(checked: bool, theme: Theme) -> AnyElement {
-    let size = 14.0;
     let mut box_ = div()
         .flex_none()
-        .size(px(size))
+        .size(conversation::task_checkbox_size(&theme))
         .rounded(Radius::Small.px(&theme))
         .flex()
         .items_center()
@@ -993,7 +990,9 @@ pub(crate) fn task_checkbox(checked: bool, theme: Theme) -> AnyElement {
         box_ = box_.border_1().border_color(theme.border_strong);
     }
     div()
-        .h(px(26.))
+        // One body line plus a hair of slack, so the box centres on the
+        // first line of the item's text.
+        .h(DynamicSpacing::Base24.px(&theme) + DynamicSpacing::Base02.px(&theme))
         .flex()
         .items_center()
         .child(box_)
@@ -1207,12 +1206,13 @@ pub(crate) fn render_table(
             .text_align(align.text_align())
             .child(paragraph_text(
                 text,
-                theme.type_scale.body,
-                theme.type_scale.body_line,
-                if strong {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
+                TextRole {
+                    weight: if strong {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    },
+                    ..Role::Prose.of(&theme)
                 },
                 ink,
                 // Table cells get their own id namespace: `md_id`'s 8-bit
@@ -1281,7 +1281,7 @@ pub(crate) fn render_table(
         .max_w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .child(

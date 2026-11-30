@@ -1495,8 +1495,9 @@ pub mod conversation {
     }
 
     /// One step of the prose rhythm: the space a markdown block puts above
-    /// the next, on gpui-ai's 4/8/12/16 spacing scale.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    /// the next, on gpui-ai's 4/8/12/16 spacing scale. Ordered by size, so a
+    /// caller can compare steps without resolving them.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     pub enum BlockGap {
         /// A tight join: a heading to its body, a list to its introducer.
         Tight,
@@ -1572,6 +1573,17 @@ pub mod conversation {
     /// keeps its height and the full path stays selectable).
     pub fn file_chip_text_width(theme: &Theme) -> Pixels {
         theme.ui_px(360.)
+    }
+
+    /// A markdown list's marker column — `ml-5`'s hanging indent, repeated
+    /// per nesting level.
+    pub fn list_marker_width(theme: &Theme) -> Pixels {
+        theme.ui_px(20.)
+    }
+
+    /// A GFM task item's checkbox: one indicator-sized box on the body line.
+    pub fn task_checkbox_size(theme: &Theme) -> Pixels {
+        theme.ui_px(14.)
     }
 }
 
