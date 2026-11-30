@@ -494,9 +494,10 @@ pub(crate) fn tool_card_identity(
     action: &str,
     pulse: bool,
     key: (usize, usize),
+    id_prefix: &str,
 ) -> impl IntoElement {
     let invocation = ToolInvocation::new(
-        SharedString::from(format!("tool-{}-{}", key.0, key.1)),
+        SharedString::from(format!("{id_prefix}-{}-{}", key.0, key.1)),
         SharedString::from(action.to_string()),
     )
     .icon(ToolGlyph(activity_icon(&tool.name)));
@@ -603,7 +604,7 @@ pub(crate) fn render_activity_card(
                     .when(has_detail, |row| row.cursor_pointer())
                     .hover(|style| style.bg(theme.overlay_strong)),
             )
-            .child(tool_card_identity(tool, &action, pulse, key))
+            .child(tool_card_identity(tool, &action, pulse, key, "tool"))
                 .when(!detail.is_empty(), |row| {
                     if is_command {
                         // Terminal preview: a muted prompt sigil then the
@@ -883,6 +884,119 @@ pub(crate) fn render_tool_error_strip(tool: &ToolCall, round_bottom: bool, theme
 /// Arguments (JSON) when the tool is not a shell command, then the Output.
 /// Each section carries its own copy button; tall sections collapse to a
 /// preview so a long log never buries the answer that follows it.
+/// The subagent dock's tool-call snapshot: text-level data only (plan §5).
+/// The dock has no args JSON, no diff counts and no structured facts, so the
+/// snapshot carries just the name and the error flag — every other field stays
+/// at its empty default so the shared chrome never invents a detail.
+pub(crate) fn dock_tool_snapshot(name: &str, is_error: bool) -> ToolCall {
+    ToolCall {
+        name: name.to_string(),
+        summary: String::new(),
+        path: None,
+        added: 0,
+        removed: 0,
+        id: None,
+        args: None,
+        output: None,
+        failed: is_error,
+        facts: ToolFacts::default(),
+    }
+}
+
+/// The subagent dock's tool-call card: the transcript's identity slot and
+/// conversation chrome, sized for text-level data. The card is always open
+/// (the dock keeps its own scroll state and has no fold cells, D4); the body
+/// is the call text in the same inset panel the transcript's detail uses.
+pub(crate) fn render_dock_tool_card(
+    name: &str,
+    text: &str,
+    pending: bool,
+    is_error: bool,
+    key: (usize, usize),
+    theme: Theme,
+) -> AnyElement {
+    let tool = dock_tool_snapshot(name, is_error);
+    let action = activity_action_label(name);
+    let has_body = !text.trim().is_empty();
+    div()
+        .id(ElementId::NamedInteger(
+            "dock-tool-card".into(),
+            (key.0 as u64) << 16 | key.1 as u64,
+        ))
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .rounded(conversation::card_radius(&theme))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.overlay)
+        .child(
+            Role::Body.of(&theme).apply(
+                div()
+                    .min_h(DynamicSpacing::Base32.px(&theme))
+                    .pr(DynamicSpacing::Base08.px(&theme))
+                    .flex()
+                    .items_center()
+                    .gap(DynamicSpacing::Base08.px(&theme))
+                    .rounded_t(conversation::card_radius(&theme))
+                    .when(!has_body, |row| {
+                        row.rounded_b(conversation::card_radius(&theme))
+                    }),
+            )
+            .child(tool_card_identity(&tool, &action, pending, key, "dock-tool")),
+        )
+        .when(has_body, |card| {
+            card.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .px(conversation::inset_padding(&theme))
+                    .pb(conversation::inset_padding(&theme))
+                    .border_t_1()
+                    .border_color(conversation::hairline(&theme))
+                    .child(conversation::inset(&theme).child(
+                        Role::Aside.of(&theme).apply(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .whitespace_normal()
+                                .text_color(if is_error {
+                                    theme.error
+                                } else {
+                                    theme.text_secondary
+                                })
+                                .child(text.to_string()),
+                        ),
+                    )),
+            )
+        })
+        .into_any_element()
+}
+
+/// The dock's tool-result block: the inset output panel without a card header
+/// (the result follows its call as the next message; the dock's row sequence
+/// and scroll math stay untouched). Error results read in the error ink.
+pub(crate) fn render_dock_tool_output(text: &str, is_error: bool, theme: Theme) -> AnyElement {
+    conversation::inset(&theme)
+        .border_1()
+        .border_color(conversation::hairline(&theme))
+        .child(
+            Role::Aside.of(&theme).apply(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .text_color(if is_error {
+                        theme.error
+                    } else {
+                        theme.text_secondary
+                    })
+                    .child(text.to_string()),
+            ),
+        )
+        .into_any_element()
+}
+
 pub(crate) fn render_tool_detail(
     tool: &ToolCall,
     key: (usize, usize),
