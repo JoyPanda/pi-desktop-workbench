@@ -4,7 +4,6 @@ use std::{cell::Cell, rc::Rc, time::Instant};
 use gpui::{
     AnyElement,
     ElementId,
-    FontWeight,
     Hsla,
     Pixels,
     ScrollHandle,
@@ -17,8 +16,11 @@ use gpui::{
 };
 use crate::message_scroller::MessageScrollerState;
 use crate::theme::Theme;
-use crate::theme::tokens::{DynamicSpacing, StyledExt, TextSize};
-
+use crate::theme::tokens::{
+    DynamicSpacing,
+    StyledExt,
+    conversation::{self, Role},
+};
 
 pub(crate) const NAVIGATION_RAIL_LEFT: f32 = 16.0;
 pub(crate) const NAVIGATION_RAIL_WIDTH: f32 = 44.0;
@@ -256,7 +258,7 @@ pub(crate) fn render_rail_fade(top: bool, theme: Theme) -> impl IntoElement {
         .absolute()
         .left_0()
         .right_0()
-        .h(px(20.))
+        .h(DynamicSpacing::Base20.px(&theme))
         .bg(linear_gradient(
             180.,
             linear_color_stop(theme.background.opacity(0.), 0.),
@@ -293,16 +295,18 @@ pub(crate) fn render_rail_preview(
         .max_h(px(NAVIGATION_RAIL_PREVIEW_MAX_HEIGHT))
         .overflow_hidden()
         .elevation_2(&theme)
-        .px(px(15.))
+        // The floating card takes the transcript's corner, not the global
+        // panel radius `elevation_2` paints.
+        .rounded(conversation::card_radius(&theme))
+        .px(DynamicSpacing::Base16.px(&theme))
         .py(DynamicSpacing::Base12.px(&theme))
         .flex()
         .flex_col()
-        .gap(px(7.))
+        .gap(DynamicSpacing::Base08.px(&theme))
         .child(
-            div()
-                .text_size(TextSize::XSmall.px(&theme))
-                .line_height(theme.ui_px(14.))
-                .text_color(theme.text_muted)
+            Role::Aside
+                .of(&theme)
+                .apply(div().text_color(theme.text_muted))
                 .child(tr!(
                     "transcript_view.turn_of_total_hint",
                     current = turn_number,
@@ -310,25 +314,28 @@ pub(crate) fn render_rail_preview(
                 )),
         )
         .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_size(TextSize::Default.px(&theme))
-                .line_height(theme.ui_px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
+            Role::BodyStrong
+                .of(&theme)
+                .apply(div().w_full().truncate().text_color(theme.text_primary))
                 .child(crate::app::helpers::one_line(prompt)),
         )
         .when(!response.is_empty(), |card| {
             card.child(
-                div()
-                    .w_full()
-                    .max_h(px(60.))
-                    .overflow_hidden()
-                    .whitespace_normal()
-                    .text_size(TextSize::Default.px(&theme))
-                    .line_height(theme.ui_px(20.))
-                    .text_color(theme.text_muted)
+                Role::Body
+                    .of(&theme)
+                    .apply(
+                        div()
+                            .w_full()
+                            // Two body lines of snippet: enough to recognise
+                            // the turn, never a second preview.
+                            .max_h(
+                                DynamicSpacing::Base48.px(&theme)
+                                    + DynamicSpacing::Base12.px(&theme),
+                            )
+                            .overflow_hidden()
+                            .whitespace_normal()
+                            .text_color(theme.text_muted),
+                    )
                     .child(response.to_string()),
             )
         })
@@ -347,27 +354,25 @@ pub(crate) fn render_rail_hint(
         .absolute()
         .left(px(NAVIGATION_RAIL_WIDTH + NAVIGATION_RAIL_CONTENT_GAP))
         .top_0()
-        .w(px(216.))
+        .w(conversation::rail_hint_width(&theme))
         .elevation_2(&theme)
-        .px(px(13.))
-        .py(px(10.))
+        .rounded(conversation::card_radius(&theme))
+        .px(DynamicSpacing::Base12.px(&theme))
+        .py(DynamicSpacing::Base12.px(&theme))
         .flex()
         .flex_col()
         .gap(DynamicSpacing::Base03.px(&theme))
         .cursor_pointer()
         .child(
-            div()
-                .text_size(TextSize::Small.px(&theme))
-                .line_height(theme.ui_px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
+            Role::Label
+                .of(&theme)
+                .apply(div().text_color(theme.text_primary))
                 .child(tr!("transcript_view.jump_between_turns")),
         )
         .child(
-            div()
-                .text_size(TextSize::Small.px(&theme))
-                .line_height(theme.ui_px(16.))
-                .text_color(theme.text_muted)
+            Role::Aside
+                .of(&theme)
+                .apply(div().text_color(theme.text_muted))
                 .child(tr!(
                     "transcript_view.click_a_line_or_press_to_revisit_any_prompt"
                 )),
