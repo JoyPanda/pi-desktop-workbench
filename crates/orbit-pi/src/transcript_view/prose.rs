@@ -40,10 +40,10 @@ use crate::message_scroller::MessageScrollerState;
 use crate::theme::{self, Theme, TypeScale};
 use crate::theme::tokens::{DynamicSpacing, IconSize, Radius, TextSize, panel};
 
+use super::code::{render_code_block};
 use super::helpers::{glyph};
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{CONTENT_MAX_WIDTH, CopiedSections, ExpandedBlocks, subagent_message_ix};
-use super::{render_code_block};
 
 /// Flattened inline runs: `(text, runs, links, autolink marks)`. Each link
 /// is a `(byte range, url)` pair into the body; each mark is the byte range
