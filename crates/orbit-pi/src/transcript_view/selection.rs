@@ -41,7 +41,6 @@ use gpui::{
 use crate::app::{picker_entry, picker_surface};
 use crate::theme::{Theme, ThemeMode};
 use crate::theme::tokens::{DynamicSpacing, context_menu, picker, popover};
-use crate::transcript::ChatMessage;
 
 
 /// One rendered text block from the last painted frame, in visual order.
@@ -123,6 +122,35 @@ pub(crate) struct TextMenu {
     pub(crate) position: gpui::Point<Pixels>,
     pub(crate) message_text: String,
 }
+
+/// What a surface has to hand the selection protocol so `Copy Message` can
+/// resolve a block's message index: its own data source, by index. The
+/// transcript passes its live message list, the subagent dock its inspect
+/// window — this leaf never learns either type.
+pub(crate) type MessageText = Rc<dyn Fn(usize) -> String>;
+
+/// Element ids of the right-click menu. The transcript panel and the subagent
+/// dock paint the same menu with their own selection state; separate ids keep
+/// both trees valid in one window.
+#[derive(Clone, Copy)]
+pub(crate) struct TextMenuIds {
+    pub(crate) menu: &'static str,
+    pub(crate) copy_selection: &'static str,
+    pub(crate) copy_message: &'static str,
+}
+
+pub(crate) const TRANSCRIPT_MENU_IDS: TextMenuIds = TextMenuIds {
+    menu: "transcript-text-menu",
+    copy_selection: "transcript-copy-selection",
+    copy_message: "transcript-copy-message",
+};
+
+/// The dock's menu: same items, its own block ids.
+pub(crate) const DOCK_MENU_IDS: TextMenuIds = TextMenuIds {
+    menu: "subagent-text-menu",
+    copy_selection: "subagent-copy-selection",
+    copy_message: "subagent-copy-message",
+};
 
 /// Shared text-selection state — one per transcript, cloned into every text
 /// element and the panel's mouse handlers so all of them see the same drag.
@@ -1047,13 +1075,15 @@ impl IntoElement for SelectableText {
     }
 }
 
-/// Register the transcript panel's mouse handlers: drag-select (cross-block),
+/// Register one surface's mouse handlers: drag-select (cross-block),
 /// right-click menu, link clicks, and click-outside clearing. The canvas
 /// listener receives every window mouse event, so a drag that leaves the
-/// panel keeps updating (clamped to the nearest text block).
+/// surface keeps updating (clamped to the nearest text block). `state` is that
+/// surface's own selection cell — two surfaces never share one (D4) — and
+/// `message_text` is how its `Copy Message` resolves a block's message index.
 pub(crate) fn register_text_selection(
     state: TextSelectionState,
-    messages: Rc<RefCell<Vec<ChatMessage>>>,
+    message_text: MessageText,
     bounds: Bounds<Pixels>,
     hitbox: Hitbox,
     window: &mut Window,
@@ -1079,14 +1109,9 @@ pub(crate) fn register_text_selection(
                     let Some(message_ix) = state.borrow().message_at(event.position) else {
                         return;
                     };
-                    let message_text = messages
-                        .borrow()
-                        .get(message_ix)
-                        .map(ChatMessage::text)
-                        .unwrap_or_default();
                     state.borrow_mut().menu = Some(TextMenu {
                         position: event.position,
-                        message_text,
+                        message_text: message_text(message_ix),
                     });
                     window.refresh();
                 }
@@ -1135,13 +1160,19 @@ pub(crate) fn register_text_selection(
 
 /// The right-click menu: `Copy Selection` (disabled without one) and
 /// `Copy Message` (the clicked message's full text). Wears the branch
-/// selector's picker shell, like every other dropdown in the app.
-pub(crate) fn text_selection_menu(menu: &TextMenu, state: TextSelectionState, theme: Theme) -> AnyElement {
+/// selector's picker shell, like every other dropdown in the app. `ids`
+/// namespaces the element ids per surface (transcript panel, subagent dock).
+pub(crate) fn text_selection_menu(
+    menu: &TextMenu,
+    state: TextSelectionState,
+    theme: Theme,
+    ids: TextMenuIds,
+) -> AnyElement {
     let selected = state.borrow().selected_text();
     let copy_selection = selected.clone();
     let close = state.clone();
     let copy_selection_item = selection_menu_item(
-        "transcript-copy-selection",
+        ids.copy_selection,
         "icons/copy.svg",
         tr!("transcript.copy_selection"),
         selected.is_some(),
@@ -1158,7 +1189,7 @@ pub(crate) fn text_selection_menu(menu: &TextMenu, state: TextSelectionState, th
     let copy_message = menu.message_text.clone();
     let close = state.clone();
     let copy_message_item = selection_menu_item(
-        "transcript-copy-message",
+        ids.copy_message,
         "icons/chat.svg",
         tr!("transcript.copy_message"),
         true,
@@ -1176,7 +1207,7 @@ pub(crate) fn text_selection_menu(menu: &TextMenu, state: TextSelectionState, th
             .position(menu.position)
             .snap_to_window_with_margin(popover::WINDOW_MARGIN)
             .child(
-                picker_surface(div().id("transcript-text-menu"), &theme)
+                picker_surface(div().id(ids.menu), &theme)
                     .w(px(220.))
                     .py(picker::list_padding_y(&theme))
                     .flex()
