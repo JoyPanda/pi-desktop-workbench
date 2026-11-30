@@ -22,7 +22,11 @@ use gpui::{
 use crate::app::BUTTON_GROUP;
 use crate::message_scroller::MessageScrollerState;
 use crate::theme::{self, Theme};
-use crate::theme::tokens::{DynamicSpacing, IconSize, TextSize, panel};
+use crate::theme::tokens::{
+    DynamicSpacing,
+    IconSize,
+    conversation::{self, Role},
+};
 use crate::transcript::Step;
 
 use super::code::{code_run, mono_font};
@@ -197,7 +201,7 @@ pub(crate) fn render_thinking_body(
     let id = (key.0 as u64) << 16 | key.1 as u64;
     let mut card = div()
         .debug_selector(move || format!("thought-card-{}-{}", key.0, key.1))
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
@@ -206,7 +210,7 @@ pub(crate) fn render_thinking_body(
         .flex()
         .flex_col()
         .items_start()
-        .gap(px(5.))
+        .gap(DynamicSpacing::Base06.px(&theme))
         .child(
             div()
                 .id(ElementId::NamedInteger("thought-toggle".into(), id))
@@ -219,8 +223,6 @@ pub(crate) fn render_thinking_body(
                 .items_center()
                 .gap(DynamicSpacing::Base08.px(&theme))
                 .cursor_pointer()
-                .text_size(TextSize::Default.px(&theme))
-                .line_height(theme.ui_px(17.))
                 .hover(|style| style.text_color(theme.text_primary))
                 .child(
                     div()
@@ -228,21 +230,24 @@ pub(crate) fn render_thinking_body(
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(5.))
+                        .gap(DynamicSpacing::Base06.px(&theme))
                         .child(
-                            div()
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.accent_text)
+                            Role::BodyStrong
+                                .of(&theme)
+                                .apply(div().flex_none().text_color(theme.accent_text))
                                 .child(label),
                         )
                         .when_some(timing, |row, timing| {
                             row.child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_weight(FontWeight::NORMAL)
-                                    .text_color(theme.text_muted)
+                                Role::Body
+                                    .of(&theme)
+                                    .apply(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_weight(FontWeight::NORMAL)
+                                            .text_color(theme.text_muted),
+                                    )
                                     .child(timing),
                             )
                         }),
@@ -283,56 +288,56 @@ pub(crate) fn render_thinking_body(
         // delta. The bubble handler reads it back; see `wheel_before_probe`.
         let wheel_before = Rc::new(Cell::new(px(0.)));
         card = card.w_full().child(
-            div()
-                // A stable id lets GPUI remember the scroll offset across
-                // re-renders (element-state keyed scrolling).
-                .id(ElementId::NamedInteger("thinking-scroll".into(), id))
-                .w_full()
-                .min_w_0()
-                .max_h(px(THINKING_MAX_HEIGHT))
-                .overflow_y_scroll()
-                // A tracked handle lets `chain_thinking_scroll` read the
-                // card's offset and limit once it bottoms out.
-                .track_scroll(&handle)
-                // The transcript is a virtualized list whose wheel handler
-                // bubbles and claims the event whenever its hitbox is under
-                // the cursor — so a long thought would scroll the page
-                // instead of the card. `occlude` blocks hitboxes behind it,
-                // which flips the list's `should_handle_scroll` to false and
-                // leaves the wheel to this card.
-                .occlude()
-                // `occlude` keeps the page from scrolling while the pointer
-                // is over the card. A notch that starts already at the top
-                // or bottom hands its leftover to the transcript. The notch
-                // that reaches the edge keeps its own leftover. A precise
-                // stream (a trackpad flick) also keeps the events that follow
-                // while they are still arriving. A card too short to scroll
-                // forwards the whole delta, so the page still moves.
-                .on_scroll_wheel({
-                    let handle = handle.clone();
-                    let gesture = gesture.clone();
-                    let scroller = scroller.clone();
-                    let thinking_detached = thinking_detached.clone();
-                    let wheel_before = wheel_before.clone();
-                    move |event, _window, cx| {
-                        chain_thinking_scroll(
-                            &handle,
-                            &wheel_before,
-                            &gesture,
-                            event,
-                            &scroller,
-                            &thinking_detached,
-                            key,
-                            cx,
-                        );
-                    }
-                })
-                .font_family(theme::code_font_family())
-                .text_size(theme.aside_px())
-                .line_height(theme.aside_line_px())
-                .text_color(theme.text_secondary)
-                .whitespace_normal()
-                .child(wheel_before_probe(&handle, &wheel_before))
+            Role::Aside.of(&theme).apply(
+                div()
+                    // A stable id lets GPUI remember the scroll offset across
+                    // re-renders (element-state keyed scrolling).
+                    .id(ElementId::NamedInteger("thinking-scroll".into(), id))
+                    .w_full()
+                    .min_w_0()
+                    .max_h(px(THINKING_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    // A tracked handle lets `chain_thinking_scroll` read the
+                    // card's offset and limit once it bottoms out.
+                    .track_scroll(&handle)
+                    // The transcript is a virtualized list whose wheel handler
+                    // bubbles and claims the event whenever its hitbox is under
+                    // the cursor — so a long thought would scroll the page
+                    // instead of the card. `occlude` blocks hitboxes behind it,
+                    // which flips the list's `should_handle_scroll` to false and
+                    // leaves the wheel to this card.
+                    .occlude()
+                    // `occlude` keeps the page from scrolling while the pointer
+                    // is over the card. A notch that starts already at the top
+                    // or bottom hands its leftover to the transcript. The notch
+                    // that reaches the edge keeps its own leftover. A precise
+                    // stream (a trackpad flick) also keeps the events that follow
+                    // while they are still arriving. A card too short to scroll
+                    // forwards the whole delta, so the page still moves.
+                    .on_scroll_wheel({
+                        let handle = handle.clone();
+                        let gesture = gesture.clone();
+                        let scroller = scroller.clone();
+                        let thinking_detached = thinking_detached.clone();
+                        let wheel_before = wheel_before.clone();
+                        move |event, _window, cx| {
+                            chain_thinking_scroll(
+                                &handle,
+                                &wheel_before,
+                                &gesture,
+                                event,
+                                &scroller,
+                                &thinking_detached,
+                                key,
+                                cx,
+                            );
+                        }
+                    })
+                    .font_family(theme::code_font_family())
+                    .text_color(theme.text_secondary)
+                    .whitespace_normal(),
+            )
+            .child(wheel_before_probe(&handle, &wheel_before))
                 .child({
                     let body_key = ElementId::NamedInteger(
                         "thinking-body".into(),
