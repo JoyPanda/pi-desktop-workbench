@@ -42,6 +42,14 @@ use crate::theme::tokens::{
 use crate::transcript::{Step, ToolCall, ToolFacts};
 
 use super::code::{syntax_line, syntax_runs, syntax_styled};
+use super::footer::{
+    activity_preview,
+    display_url,
+    file_preview_path,
+    render_line_delta,
+    tool_command,
+    tool_url,
+};
 use super::helpers::{cap_chars, glyph};
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{
@@ -50,14 +58,6 @@ use super::state::{
     ExpandedActivities,
     ExpandedSections,
     ExpandedTools,
-};
-use super::{
-    activity_preview,
-    display_url,
-    file_preview_path,
-    render_line_delta,
-    tool_command,
-    tool_url,
 };
 
 /// Detail JSON/outputs are truncated to keep one virtualized row bounded.
