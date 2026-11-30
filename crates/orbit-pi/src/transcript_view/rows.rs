@@ -30,7 +30,7 @@ use crate::theme::tokens::{
 };
 use crate::transcript::{ChatMessage, Step, SummaryRow};
 
-use super::code::{code_run};
+use super::code::code_run;
 use super::footer::{
     footer_time_stamp,
     format_time,
@@ -59,7 +59,7 @@ use super::selection::{
 };
 use super::state::{CONTENT_MAX_WIDTH, COPY_FEEDBACK, RowPaint, TranscriptView};
 use super::thinking::{render_thinking_body, step_thinking_duration, thinking_is_live};
-use super::tool_card::{render_activity_group};
+use super::tool_card::render_activity_group;
 
 /// Attachment tiles and file chips stay compact. The typed prompt itself
 /// spans the reading column (see `render_user_bubble`).
