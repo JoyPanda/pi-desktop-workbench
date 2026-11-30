@@ -829,44 +829,18 @@ fn subagent_message(
                 .clone()
                 .filter(|name| !name.is_empty())
                 .unwrap_or_default();
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(DynamicSpacing::Base02.px(&theme))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if pending {
-                            theme.accent_text
-                        } else {
-                            theme.text_secondary
-                        })
-                        .child(name),
-                )
-                .children((!message.text.trim().is_empty()).then(|| {
-                    div()
-                        .truncate()
-                        .text_size(TextSize::Small.px(&theme))
-                        .text_color(theme.text_muted)
-                        .child(message.text.clone())
-                }))
-                .into_any_element()
+            transcript_view::render_dock_tool_card(
+                &name,
+                &message.text,
+                pending,
+                message.is_error,
+                (index, 0),
+                theme,
+            )
         }
-        MessageKind::ToolResult => div()
-            .w_full()
-            .pl(DynamicSpacing::Base12.px(&theme))
-            .text_size(TextSize::Small.px(&theme))
-            .text_color(if message.is_error {
-                theme.error
-            } else {
-                theme.text_secondary
-            })
-            .whitespace_normal()
-            .child(message.text.clone())
-            .into_any_element(),
+        MessageKind::ToolResult => {
+            transcript_view::render_dock_tool_output(&message.text, message.is_error, theme)
+        }
     }
 }
 
@@ -973,6 +947,22 @@ fn overlay_thumb(handle: &ScrollHandle, color: gpui::Hsla) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::{dragged_offset, thumb_contains, thumb_rect};
+
+    #[test]
+    fn a_dock_tool_snapshot_carries_only_the_text_level_facts() {
+        let tool = crate::transcript_view::dock_tool_snapshot("bash", true);
+        assert_eq!(tool.name, "bash");
+        assert!(tool.failed);
+        // The dock has no args/output JSON, no diff counts, no facts: the
+        // shared chrome must never invent a detail from absent data.
+        assert!(tool.args.is_none());
+        assert!(tool.output.is_none());
+        assert_eq!(tool.added, 0);
+        assert_eq!(tool.removed, 0);
+        assert_eq!(tool.facts, crate::transcript::ToolFacts::default());
+        let settled = crate::transcript_view::dock_tool_snapshot("read", false);
+        assert!(!settled.failed);
+    }
 
     #[test]
     fn a_thumb_appears_only_when_the_content_overflows() {
