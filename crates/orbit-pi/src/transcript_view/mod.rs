@@ -74,7 +74,10 @@ use crate::message_scroller::MessageScrollerState;
 #[cfg(test)]
 use crate::theme::{self, Theme};
 #[cfg(test)]
-use crate::theme::tokens::DynamicSpacing;
+use crate::theme::tokens::{
+    DynamicSpacing,
+    conversation::{BlockGap, TextRole},
+};
 #[cfg(test)]
 use crate::transcript::{ChatMessage, Step, SummaryRow, ToolCall, ToolFacts};
 
@@ -1646,9 +1649,11 @@ mod tests {
             };
             div().w_full().child(paragraph_text(
                 &rich,
-                14.,
-                26.,
-                FontWeight::NORMAL,
+                TextRole {
+                    size: px(14.),
+                    line_height: px(26.),
+                    weight: FontWeight::NORMAL,
+                },
                 theme.assistant_text,
                 ElementId::Name("autolink-paragraph".into()),
                 theme,
@@ -1993,7 +1998,9 @@ mod tests {
         assert_ne!(prefix_block, tail_block);
         assert_ne!(tail_block, block_key(17 * 4096, 0));
         assert!(prefix_block <= u32::MAX as usize && tail_block <= u32::MAX as usize);
-        assert_eq!(veil_boundary_gap(text, 7), 14.0);
+        // Two paragraphs take one section step. The rhythm table used to
+        // hardcode 14px here; the step is 12px at the default density.
+        assert_eq!(veil_boundary_gap(text, 7), Some(BlockGap::Section));
         assert!(!prefix.is_empty() && !tail.is_empty());
     }
 
