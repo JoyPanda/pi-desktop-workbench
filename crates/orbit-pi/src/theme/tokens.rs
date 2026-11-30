@@ -1353,11 +1353,11 @@ pub mod conversation {
     /// The panel a card's body sits in: gpui-ai's `surface::inset` —
     /// `p(md)` around `rounded(md)`.
     ///
-    /// The fill is our palette's recessed body plane ([`Theme::output_code_bg`])
-    /// rather than the library's `muted.opacity(0.45)`: every body the
-    /// transcript holds here is tool or code text, which is painted in the
-    /// code plane so the code ink keeps its authored contrast (D1 keeps the
-    /// palette, the grammar lends the composition).
+    /// The fill follows gpui-ai's inset exactly: `muted.opacity(0.45)`
+    /// (`surface.rs`), on our palette's `muted` surface — the bridge maps
+    /// gpui-component `muted` from [`Theme::surface_secondary`]. The owner
+    /// chose the library's wash over the authored code plane (2026-11-30,
+    /// "都按gpui-ai来"); D1 still holds because the value is our palette's.
     pub fn inset(theme: &Theme) -> Div {
         div()
             .w_full()
@@ -1377,9 +1377,9 @@ pub mod conversation {
         Radius::Medium.px(theme)
     }
 
-    /// The recessed body fill an inset paints.
+    /// The recessed body fill an inset paints: gpui-ai `muted@0.45`.
     pub fn inset_fill(theme: &Theme) -> Hsla {
-        theme.output_code_bg
+        theme.surface_secondary.opacity(0.45)
     }
 
     /// A chip: gpui-ai's `chip_frame` anatomy — a full-radius pill, `py(xxs)`,
@@ -1449,9 +1449,13 @@ pub mod conversation {
         /// A card's own label: 13/18 semibold, the weight gpui-ai's `title`
         /// and `subtitle` carry.
         BodyStrong,
-        /// Secondary body: 12/18 regular — thinking, tool output, hints. Our
-        /// aside pair, which rides the UI font size rather than Editor Size.
+        /// Secondary body: 12/18 regular — thinking, hints. Our aside pair,
+        /// which rides the UI font size rather than Editor Size.
         Aside,
+        /// Tool output: 14/20 regular — gpui-base `sm` exactly. The owner
+        /// aligned output to gpui-ai (2026-11-30); thinking and hints keep
+        /// the smaller aside step.
+        Output,
         /// A section or eyebrow label: 12/16 semibold — gpui-ai's `eyebrow`
         /// and `subtitle` on the extra-small step (gpui-base `xs`, 12/16).
         Label,
@@ -1483,6 +1487,16 @@ pub mod conversation {
                     line_height: theme.aside_line_px(),
                     weight: FontWeight::NORMAL,
                 },
+                Self::Output => {
+                    // gpui-base `sm` is 14/20; the line rides the size so the
+                    // ratio holds at every density step.
+                    let size = TextSize::Large.px(theme);
+                    TextRole {
+                        size,
+                        line_height: size * (20. / 14.),
+                        weight: FontWeight::NORMAL,
+                    }
+                }
                 Self::Label => step(TextSize::Small, FontWeight::SEMIBOLD),
                 Self::Chip => step(TextSize::Small, FontWeight::MEDIUM),
                 Self::Mono => TextRole {
@@ -1931,7 +1945,10 @@ mod tests {
         let theme = default_theme();
         assert!(close(conversation::inset_padding(&theme), 12.));
         assert_eq!(conversation::inset_radius(&theme), Radius::Medium.px(&theme));
-        assert_eq!(conversation::inset_fill(&theme), theme.output_code_bg);
+        assert_eq!(
+            conversation::inset_fill(&theme),
+            theme.surface_secondary.opacity(0.45)
+        );
     }
 
     #[test]
@@ -1948,6 +1965,11 @@ mod tests {
             assert!(close(resolved.line_height, 16.));
         }
         assert_eq!(conversation::Role::Chip.of(&theme).weight, gpui::FontWeight::MEDIUM);
+        // Tool output rides gpui-base `sm` (14/20), the owner's alignment.
+        let output = conversation::Role::Output.of(&theme);
+        assert!(close(output.size, 14.));
+        assert!(close(output.line_height, 20.));
+        assert_eq!(output.weight, gpui::FontWeight::NORMAL);
         assert_eq!(
             conversation::Role::Label.of(&theme).weight,
             gpui::FontWeight::SEMIBOLD
