@@ -817,14 +817,18 @@ pub(crate) fn markdown_image_fallback(alt: &str, theme: Theme) -> AnyElement {
     } else {
         alt.to_string()
     };
-    div()
-        .px(DynamicSpacing::Base08.px(&theme))
-        .py(DynamicSpacing::Base08.px(&theme))
-        .rounded(conversation::card_radius(&theme))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.overlay)
-        .text_color(theme.text_muted)
+    Role::Aside
+        .of(&theme)
+        .apply(
+            div()
+                .px(DynamicSpacing::Base08.px(&theme))
+                .py(DynamicSpacing::Base08.px(&theme))
+                .rounded(conversation::card_radius(&theme))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.overlay)
+                .text_color(theme.text_muted),
+        )
         .child(label)
         .into_any_element()
 }
