@@ -967,8 +967,16 @@ pub(crate) fn render_tool_detail(
             sections.into_iter().enumerate()
         {
             if section_ix > 0 {
-                sections_panel = sections_panel
-                    .child(div().w_full().h(BORDER_WIDTH).flex_none().bg(conversation::hairline(&theme)));
+                // One hairline between sections: a command reads input then
+                // output, divided like a shell transcript rather than by a
+                // gap.
+                sections_panel = sections_panel.child(
+                    div()
+                        .w_full()
+                        .h(BORDER_WIDTH)
+                        .flex_none()
+                        .bg(conversation::hairline(&theme)),
+                );
             }
             sections_panel = sections_panel.child(render_detail_section(
                 key,
