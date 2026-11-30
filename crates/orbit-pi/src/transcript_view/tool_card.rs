@@ -955,7 +955,7 @@ pub(crate) fn render_dock_tool_card(
                     .border_t_1()
                     .border_color(conversation::hairline(&theme))
                     .child(conversation::inset(&theme).child(
-                        Role::Aside.of(&theme).apply(
+                        Role::Output.of(&theme).apply(
                             div()
                                 .w_full()
                                 .min_w_0()
@@ -981,7 +981,7 @@ pub(crate) fn render_dock_tool_output(text: &str, is_error: bool, theme: Theme) 
         .border_1()
         .border_color(conversation::hairline(&theme))
         .child(
-            Role::Aside.of(&theme).apply(
+            Role::Output.of(&theme).apply(
                 div()
                     .w_full()
                     .min_w_0()
@@ -1326,7 +1326,7 @@ pub(crate) fn render_detail_body(
     theme: Theme,
 ) -> AnyElement {
     let tokens = lang.map(|lang| highlight::tokenize_cached(lang, content));
-    Role::Aside
+    Role::Output
         .of(&theme)
         .apply(
             div()
