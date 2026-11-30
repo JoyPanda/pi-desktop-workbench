@@ -1591,6 +1591,18 @@ pub mod conversation {
     pub fn rail_hint_width(theme: &Theme) -> Pixels {
         theme.ui_px(216.)
     }
+
+    /// A code block's title strip. Taller than gpui-ai's code header (which
+    /// is `px(md) py(xs)` around an extra-small label) because it also seats
+    /// the 22px copy control on the same row.
+    pub fn code_header_height(theme: &Theme) -> Pixels {
+        theme.ui_px(34.)
+    }
+
+    /// A code block's fold bar ("Show remaining N lines").
+    pub fn code_fold_height(theme: &Theme) -> Pixels {
+        theme.ui_px(30.)
+    }
 }
 
 // ── Scrollbars (`ui/src/components/scrollbar.rs`) ───────────────────────
