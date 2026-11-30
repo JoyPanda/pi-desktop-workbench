@@ -25,10 +25,11 @@ use crate::theme::{self, Theme};
 use crate::theme::tokens::{DynamicSpacing, IconSize, TextSize, panel};
 use crate::transcript::Step;
 
+use super::code::{code_run, mono_font};
 use super::helpers::{cap_chars, glyph};
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{CollapsedThoughts, ThinkingDetached, ThinkingScrolls};
-use super::{code_run, format_duration, format_working_elapsed, mono_font};
+use super::{format_duration, format_working_elapsed};
 
 /// Reasoning is bounded by height, not characters: a "Thought" card taller
 /// than this scrolls, so a long chain of thought stays readable without
