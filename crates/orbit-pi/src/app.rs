@@ -937,6 +937,10 @@ pub struct OrbitApp {
     subagent_folds: HashMap<String, subagent_ui::SubagentFoldUi>,
     /// Leaf whose fold keys `subagent_folds` last painted.
     subagent_fold_owner: Option<String>,
+    /// The dock's text selection for the leaf on screen: its own cell, apart
+    /// from the transcript's (D4). Not parked — a selection belongs to the
+    /// text that painted it, so a leaf switch starts clean.
+    subagent_selection: Option<subagent_ui::SubagentSelectionUi>,
     /// Live `ctx.ui.custom()` surfaces, newest (last) owning focus; multiple
     /// may be open when a component nests.
     custom_ui: CustomUiSurfaces,
@@ -2489,6 +2493,7 @@ impl OrbitApp {
             subagent_list_rows: 0,
             subagent_folds: HashMap::new(),
             subagent_fold_owner: None,
+            subagent_selection: None,
             custom_ui: CustomUiSurfaces::default(),
             custom_ui_focus_pending: false,
             custom_ui_supported: false,

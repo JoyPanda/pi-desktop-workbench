@@ -15,6 +15,7 @@ use gpui::{
     ClipboardItem,
     ElementId,
     FontWeight,
+    Hsla,
     SharedString,
     StyledText,
     div,
@@ -38,7 +39,7 @@ use crate::theme::tokens::{
 };
 use crate::transcript::{Step, ToolCall, ToolFacts};
 
-use super::code::{syntax_line, syntax_runs, syntax_styled};
+use super::code::{code_run, syntax_line, syntax_runs, syntax_styled};
 use super::footer::{
     activity_preview,
     display_url,
@@ -48,6 +49,7 @@ use super::footer::{
     tool_url,
 };
 use super::helpers::{cap_chars, glyph};
+use super::prose::ui_font;
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{
     COPY_FEEDBACK,
@@ -918,6 +920,11 @@ pub(crate) fn render_dock_tool_card(
     let tool = dock_tool_snapshot(name, is_error);
     let action = activity_action_label(name);
     let has_body = !text.trim().is_empty();
+    let color = if is_error {
+        theme.error
+    } else {
+        theme.text_secondary
+    };
     div()
         .id(ElementId::NamedInteger(
             "dock-tool-card".into(),
@@ -960,12 +967,16 @@ pub(crate) fn render_dock_tool_card(
                                 .w_full()
                                 .min_w_0()
                                 .whitespace_normal()
-                                .text_color(if is_error {
-                                    theme.error
-                                } else {
-                                    theme.text_secondary
-                                })
-                                .child(text.to_string()),
+                                .text_color(color)
+                                .child(dock_card_text(
+                                    ElementId::NamedInteger(
+                                        "dock-tool-text".into(),
+                                        (key.0 as u64) << 16 | key.1 as u64,
+                                    ),
+                                    text,
+                                    color,
+                                    theme,
+                                )),
                         ),
                     )),
             )
@@ -976,7 +987,17 @@ pub(crate) fn render_dock_tool_card(
 /// The dock's tool-result block: the inset output panel without a card header
 /// (the result follows its call as the next message; the dock's row sequence
 /// and scroll math stay untouched). Error results read in the error ink.
-pub(crate) fn render_dock_tool_output(text: &str, is_error: bool, theme: Theme) -> AnyElement {
+pub(crate) fn render_dock_tool_output(
+    text: &str,
+    is_error: bool,
+    key: (usize, usize),
+    theme: Theme,
+) -> AnyElement {
+    let color = if is_error {
+        theme.error
+    } else {
+        theme.text_secondary
+    };
     conversation::inset(&theme)
         .border_1()
         .border_color(conversation::hairline(&theme))
@@ -986,15 +1007,46 @@ pub(crate) fn render_dock_tool_output(text: &str, is_error: bool, theme: Theme) 
                     .w_full()
                     .min_w_0()
                     .whitespace_normal()
-                    .text_color(if is_error {
-                        theme.error
-                    } else {
-                        theme.text_secondary
-                    })
-                    .child(text.to_string()),
+                    .text_color(color)
+                    .child(dock_card_text(
+                        ElementId::NamedInteger(
+                            "dock-tool-output".into(),
+                            (key.0 as u64) << 16 | key.1 as u64,
+                        ),
+                        text,
+                        color,
+                        theme,
+                    )),
             ),
         )
         .into_any_element()
+}
+
+/// A dock card's text: not markdown, but still what a reader copies. Inside a
+/// selection scope it paints as one selectable block (keyed per message), so a
+/// drag that starts in the markdown above runs through the card; with no scope
+/// it stays the bare text leaf the card always painted.
+fn dock_card_text(key: ElementId, text: &str, color: Hsla, theme: Theme) -> AnyElement {
+    let Some(scope) = text_scope() else {
+        return div().child(text.to_string()).into_any_element();
+    };
+    if text.is_empty() {
+        return div().into_any_element();
+    }
+    let range = scope.state.borrow().range_for(&key, text);
+    let runs = highlight_runs(
+        vec![code_run(text.len(), color, &ui_font())],
+        range,
+        selection_color(theme),
+    );
+    SelectableText::new(
+        key,
+        StyledText::new(text.to_string()).with_runs(runs),
+        text.to_string().into(),
+        Vec::new(),
+        Some(scope),
+    )
+    .into_any_element()
 }
 
 pub(crate) fn render_tool_detail(
