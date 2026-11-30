@@ -1545,6 +1545,23 @@ pub mod conversation {
             }
         }
     }
+
+    /// The usage popover's measure: wide enough for one token row (icon,
+    /// label, value) without wrapping.
+    pub fn usage_popover_width() -> Pixels {
+        px(224.)
+    }
+
+    /// The changed-files card's header: a title line over its delta line,
+    /// plus the card's padding — 56px minimum at the default type scale.
+    pub fn changed_files_header_height(theme: &Theme) -> Pixels {
+        theme.ui_px(56.)
+    }
+
+    /// The leading badge of a changed-files row.
+    pub fn file_badge_size(theme: &Theme) -> Pixels {
+        theme.ui_px(28.)
+    }
 }
 
 // ── Scrollbars (`ui/src/components/scrollbar.rs`) ───────────────────────
