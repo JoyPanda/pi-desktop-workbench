@@ -1585,6 +1585,12 @@ pub mod conversation {
     pub fn task_checkbox_size(theme: &Theme) -> Pixels {
         theme.ui_px(14.)
     }
+
+    /// The turn rail's one-time hint card's measure: three short lines of
+    /// guidance beside the rail.
+    pub fn rail_hint_width(theme: &Theme) -> Pixels {
+        theme.ui_px(216.)
+    }
 }
 
 // ── Scrollbars (`ui/src/components/scrollbar.rs`) ───────────────────────
