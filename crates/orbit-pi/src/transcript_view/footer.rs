@@ -30,15 +30,14 @@ use crate::message_scroller::MessageScrollerState;
 use crate::shimmer::ShimmerText;
 use crate::theme::{Theme, ThemeMode};
 use crate::theme::tokens::{
-    BufferLineHeight,
+    BORDER_WIDTH,
     ButtonSize,
     DynamicSpacing,
     IconSize,
     Radius,
     RaisedExt,
     StyledExt,
-    TextSize,
-    panel,
+    conversation::{self, Role, StatusTone},
     popover,
 };
 use crate::transcript::{ChatMessage, Step, ToolCall};
@@ -55,15 +54,17 @@ pub(crate) const CHANGED_FILES_PREVIEW_LIMIT: usize = 3;
 
 /// The quiet timestamp chip in a message/run footer.
 pub(crate) fn footer_time_stamp(text: String, theme: Theme) -> AnyElement {
-    div()
-        .flex_none()
-        .h(FOOTER_BUTTON.height(&theme))
-        .px(DynamicSpacing::Base04.px(&theme))
-        .flex()
-        .items_center()
-        .text_size(TextSize::Small.px(&theme))
-        .line_height(BufferLineHeight::Standard.relative())
-        .text_color(theme.text_muted)
+    Role::Aside
+        .of(&theme)
+        .apply(
+            div()
+                .flex_none()
+                .h(FOOTER_BUTTON.height(&theme))
+                .px(DynamicSpacing::Base04.px(&theme))
+                .flex()
+                .items_center()
+                .text_color(theme.text_muted),
+        )
         .child(text)
         .into_any_element()
 }
@@ -103,7 +104,7 @@ pub(crate) fn render_message_footer(
         },
         FOOTER_BUTTON.icon_size().px(&theme),
         if copied {
-            theme.success
+            StatusTone::Success.color(&theme)
         } else {
             theme.text_muted
         },
@@ -203,8 +204,6 @@ pub(crate) fn usage_metric(
         .h(FOOTER_BUTTON.height(&theme))
         .flex()
         .items_center()
-        .text_size(TextSize::Small.px(&theme))
-        .line_height(BufferLineHeight::Standard.relative())
         .text_color(theme.text_muted)
         .child(label)
         .on_hover(move |is_hovered, _, cx| {
@@ -239,7 +238,7 @@ pub(crate) fn usage_breakdown_card(
         .map(format_message_cost)
         .unwrap_or_else(|| "—".into());
     div()
-        .w(px(224.))
+        .w(conversation::usage_popover_width())
         .elevation_2(&theme)
         .px(DynamicSpacing::Base12.px(&theme))
         .py(DynamicSpacing::Base08.px(&theme))
@@ -247,9 +246,9 @@ pub(crate) fn usage_breakdown_card(
         .flex_col()
         .gap(DynamicSpacing::Base06.px(&theme))
         .child(
-            div()
-                .text_size(TextSize::Small.px(&theme))
-                .text_color(theme.text_muted)
+            Role::Label
+                .of(&theme)
+                .apply(div().text_color(theme.text_muted))
                 .child(tr!("transcript_view.message_usage")),
         )
         .child(usage_metric_row(
@@ -276,7 +275,12 @@ pub(crate) fn usage_breakdown_card(
             format_tokens(usage.cache_write),
             theme,
         ))
-        .child(div().w_full().h(px(1.)).bg(theme.border))
+        .child(
+            div()
+                .w_full()
+                .h(BORDER_WIDTH)
+                .bg(conversation::hairline(&theme)),
+        )
         .child(usage_metric_row(
             "icons/usage-total.svg",
             tr!("transcript.total"),
@@ -318,19 +322,21 @@ pub(crate) fn usage_metric_row(
             theme.text_muted,
         ))
         .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_size(TextSize::Small.px(&theme))
-                .text_color(theme.text_muted)
-                .whitespace_nowrap()
+            Role::Aside
+                .of(&theme)
+                .apply(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .text_color(theme.text_muted)
+                        .whitespace_nowrap(),
+                )
                 .child(label),
         )
         .child(
-            div()
-                .text_size(TextSize::Small.px(&theme))
-                .text_color(theme.text_primary)
-                .whitespace_nowrap()
+            Role::Aside
+                .of(&theme)
+                .apply(div().text_color(theme.text_primary).whitespace_nowrap())
                 .child(value),
         )
 }
@@ -436,11 +442,16 @@ pub(crate) fn render_turn_fold(
     div()
         .debug_selector(move || format!("turn-fold-{ix}"))
         .w_full()
-        .h(px(24.))
+        .h(DynamicSpacing::Base24.px(&theme))
         .flex()
         .items_center()
-        .gap(px(10.))
-        .child(div().h(px(1.)).flex_1().bg(theme.border))
+        .gap(DynamicSpacing::Base08.px(&theme))
+        .child(
+            div()
+                .h(BORDER_WIDTH)
+                .flex_1()
+                .bg(conversation::hairline(&theme)),
+        )
         .child(
             button_frame(
                 div().id(ElementId::NamedInteger("turn-fold".into(), ix as u64)),
@@ -468,7 +479,12 @@ pub(crate) fn render_turn_fold(
                 cx.refresh_windows();
             }),
         )
-        .child(div().h(px(1.)).flex_1().bg(theme.border))
+        .child(
+            div()
+                .h(BORDER_WIDTH)
+                .flex_1()
+                .bg(conversation::hairline(&theme)),
+        )
 }
 
 pub(crate) fn working_wave_dots(theme: Theme, elapsed_ms: u128) -> impl IntoElement {
@@ -480,7 +496,7 @@ pub(crate) fn working_wave_dots(theme: Theme, elapsed_ms: u128) -> impl IntoElem
             let phase = ((elapsed_ms / 180) + i as u128 * 2) % 6;
             let on = phase < 3;
             div()
-                .size(px(4.))
+                .size(DynamicSpacing::Base04.px(&theme))
                 .rounded_full()
                 .bg(if on { theme.accent } else { theme.border })
         }))
@@ -525,12 +541,16 @@ pub(crate) fn working_activity_label(step: &Step) -> Option<String> {
 /// Quiet end-of-turn marker for a cancelled generation: a stop glyph and
 /// "Stopped" in the meta color. Sits where the working indicator was.
 pub(crate) fn render_stopped_marker(theme: Theme) -> impl IntoElement {
-    div()
-        .debug_selector(|| "stopped-marker".to_string())
-        .h(px(22.))
-        .flex()
-        .items_center()
-        .gap(DynamicSpacing::Base08.px(&theme))
+    Role::BodyStrong
+        .of(&theme)
+        .apply(
+            div()
+                .debug_selector(|| "stopped-marker".to_string())
+                .h(ButtonSize::Default.height(&theme))
+                .flex()
+                .items_center()
+                .gap(DynamicSpacing::Base08.px(&theme)),
+        )
         .child(glyph(
             "icons/stop.svg",
             IconSize::XSmall.px(&theme),
@@ -538,9 +558,6 @@ pub(crate) fn render_stopped_marker(theme: Theme) -> impl IntoElement {
         ))
         .child(
             div()
-                .text_size(TextSize::Default.px(&theme))
-                .line_height(theme.ui_px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.text_muted)
                 .child(tr!("transcript_view.stopped")),
         )
@@ -570,19 +587,13 @@ pub(crate) fn render_working_indicator(
         Some(activity) => format!("{activity} · {timing}"),
         None => timing,
     };
-    let label_size = TextSize::Default.px(&theme);
-    let label_line = TextSize::Default.line_height(&theme);
+    let label_role = Role::BodyStrong.of(&theme);
     // The live label carries the sidebar's running-session shimmer — the same
     // accent band sweeping across the ink. Reduce-motion keeps the accent
     // signal without the perpetual sweep.
     let label_el: AnyElement = if theme.ui.reduce_motion {
-        div()
-            .min_w_0()
-            .truncate()
-            .text_size(label_size)
-            .line_height(label_line)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.accent_text)
+        label_role
+            .apply(div().min_w_0().truncate().text_color(theme.accent_text))
             .child(label)
             .into_any_element()
     } else {
@@ -603,20 +614,12 @@ pub(crate) fn render_working_indicator(
         // the label — timer and all — to nothing.
         .debug_selector(|| "working-indicator".to_string())
         .w_full()
-        .h(px(22.))
+        .h(ButtonSize::Default.height(&theme))
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
         .child(working_wave_dots(theme, elapsed.as_millis()))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(label_size)
-                .line_height(label_line)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(label_el),
-        )
+        .child(label_role.apply(div().flex_1().min_w_0()).child(label_el))
 }
 
 /// Compact working-elapsed form: `12s` / `5m 41s` / `1h 2m`.
@@ -828,13 +831,15 @@ pub(crate) fn tool_command(tool: &ToolCall) -> Option<String> {
 }
 
 pub(crate) fn render_line_delta(added: u64, removed: u64, theme: Theme) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(DynamicSpacing::Base06.px(&theme))
-        .text_size(TextSize::Small.px(&theme))
-        .line_height(TextSize::Small.line_height(&theme))
+    Role::Aside
+        .of(&theme)
+        .apply(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(DynamicSpacing::Base06.px(&theme)),
+        )
         .child(
             div()
                 .flex_none()
@@ -937,16 +942,20 @@ pub(crate) fn render_changed_files(
         .flex()
         .flex_col()
         .border_t_1()
-        .border_color(theme.border_subtle);
+        .border_color(conversation::hairline(&theme));
     for (path, added, removed) in files.iter().take(visible) {
         let label = workspace_relative_path(path, workspace);
         rows = rows.child(
-            div()
-                .h(px(32.))
-                .px(px(14.))
-                .flex()
-                .items_center()
-                .gap(DynamicSpacing::Base08.px(&theme))
+            Role::Aside
+                .of(&theme)
+                .apply(
+                    div()
+                        .h(DynamicSpacing::Base32.px(&theme))
+                        .px(DynamicSpacing::Base12.px(&theme))
+                        .flex()
+                        .items_center()
+                        .gap(DynamicSpacing::Base08.px(&theme)),
+                )
                 .child(file_glyph(
                     path,
                     theme.mode == ThemeMode::Dark,
@@ -959,23 +968,19 @@ pub(crate) fn render_changed_files(
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .text_size(TextSize::Small.px(&theme))
-                        .line_height(theme.ui_px(16.))
                         .text_color(theme.text_secondary)
                         .child(label),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .text_size(TextSize::XSmall.px(&theme))
-                        .text_color(theme.success)
+                        .text_color(StatusTone::Success.color(&theme))
                         .child(format!("+{added}")),
                 )
                 .child(
                     div()
                         .flex_none()
-                        .text_size(TextSize::XSmall.px(&theme))
-                        .text_color(theme.error)
+                        .text_color(StatusTone::Danger.color(&theme))
                         .child(format!("-{removed}")),
                 ),
         );
@@ -1013,15 +1018,15 @@ pub(crate) fn render_changed_files(
     });
 
     let mut header = div()
-        .min_h(px(56.))
-        .px(px(14.))
-        .py(px(10.))
+        .min_h(conversation::changed_files_header_height(&theme))
+        .px(DynamicSpacing::Base12.px(&theme))
+        .py(DynamicSpacing::Base12.px(&theme))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(DynamicSpacing::Base12.px(&theme))
         .child(
             div()
-                .size(px(28.))
+                .size(conversation::file_badge_size(&theme))
                 .flex_none()
                 .rounded(Radius::Large.px(&theme))
                 .bg(theme.surface_elevated)
@@ -1043,27 +1048,30 @@ pub(crate) fn render_changed_files(
                 .flex()
                 .flex_col()
                 .child(
-                    div()
-                        .truncate()
-                        .text_size(TextSize::Default.px(&theme))
-                        .line_height(theme.ui_px(17.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
+                    Role::BodyStrong
+                        .of(&theme)
+                        .apply(div().truncate().text_color(theme.text_primary))
                         .child(title),
                 )
                 .child(
-                    div()
-                        .mt(px(2.))
-                        .flex()
-                        .gap(DynamicSpacing::Base06.px(&theme))
-                        .text_size(TextSize::Small.px(&theme))
-                        .line_height(theme.ui_px(14.))
+                    Role::Aside
+                        .of(&theme)
+                        .apply(
+                            div()
+                                .mt(DynamicSpacing::Base02.px(&theme))
+                                .flex()
+                                .gap(DynamicSpacing::Base06.px(&theme)),
+                        )
                         .child(
                             div()
-                                .text_color(theme.success)
+                                .text_color(StatusTone::Success.color(&theme))
                                 .child(format!("+{additions}")),
                         )
-                        .child(div().text_color(theme.error).child(format!("-{deletions}"))),
+                        .child(
+                            div()
+                                .text_color(StatusTone::Danger.color(&theme))
+                                .child(format!("-{deletions}")),
+                        ),
                 ),
         );
     if let Some(review) = review {
@@ -1073,7 +1081,7 @@ pub(crate) fn render_changed_files(
     let mut card = div()
         .w_full()
         .min_w_0()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
@@ -1091,23 +1099,25 @@ pub(crate) fn render_changed_files(
             tr!("transcript_view.show_more_files", count = remaining)
         };
         let clipped = expanded && files.len() > EXPANDED_PREVIEW_LIMIT;
-        let mut toggle = div()
-            .id(ElementId::NamedInteger(
-                "changed-files-toggle".into(),
-                message_ix as u64,
-            ))
-            .h(px(34.))
-            .px(px(14.))
-            .border_t_1()
-            .border_color(theme.border)
-            .flex()
-            .items_center()
-            .gap(DynamicSpacing::Base06.px(&theme))
-            .cursor_pointer()
-            .text_size(TextSize::Small.px(&theme))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme.text_secondary)
-            .hover(|style| style.bg(theme.surface_hover).text_color(theme.text_primary))
+        let mut toggle = Role::Label
+            .of(&theme)
+            .apply(
+                div()
+                    .id(ElementId::NamedInteger(
+                        "changed-files-toggle".into(),
+                        message_ix as u64,
+                    ))
+                    .h(DynamicSpacing::Base32.px(&theme))
+                    .px(DynamicSpacing::Base12.px(&theme))
+                    .border_t_1()
+                    .border_color(conversation::hairline(&theme))
+                    .flex()
+                    .items_center()
+                    .gap(DynamicSpacing::Base06.px(&theme))
+                    .cursor_pointer()
+                    .text_color(theme.text_secondary)
+                    .hover(|style| style.bg(theme.surface_hover).text_color(theme.text_primary)),
+            )
             .child(label);
         if clipped {
             toggle = toggle.child(
@@ -1116,7 +1126,6 @@ pub(crate) fn render_changed_files(
                     .flex_1()
                     .truncate()
                     .font_weight(FontWeight::NORMAL)
-                    .text_size(TextSize::Small.px(&theme))
                     .text_color(theme.text_muted)
                     .child(tr!(
                         "transcript_view.showing_first_of",
