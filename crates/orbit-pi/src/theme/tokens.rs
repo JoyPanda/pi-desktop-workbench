@@ -38,8 +38,8 @@
 use std::time::Duration;
 
 use gpui::{
-    hsla, linear_color_stop, linear_gradient, point, px, relative, Background, BoxShadow,
-    DefiniteLength, Hsla, Pixels, Styled,
+    div, hsla, linear_color_stop, linear_gradient, point, px, relative, Background, BoxShadow,
+    DefiniteLength, Div, FontWeight, Hsla, Pixels, Styled,
 };
 
 use super::{Chrome, Theme, ThemeMode};
@@ -1317,6 +1317,236 @@ pub const SLIDE_IN_DISTANCE: Pixels = px(40.);
 /// Where a fading animate-in starts.
 pub const FADE_IN_START_OPACITY: f32 = 0.4;
 
+// ── The conversation (`gpui-ai` 0.8.0 `surface`/`chip`/`status`) ────────
+
+/// The transcript's visual grammar.
+///
+/// Borrowed from gpui-ai 0.8.0's surface vocabulary — `surface.rs` (the card
+/// frame, `inset`, `hairline`, and the type roles), `chip.rs`
+/// (`chip_frame`), `status.rs` (`StatusTone`), and the card its sections sit
+/// in, read against gpui-base 0.6.0's `theme_tokens.rs` — which owns the
+/// numbers the library resolves through. The composition is the library's,
+/// the colors are Orbit's palette (plan D1), and nothing here animates (D2).
+/// Every transcript surface resolves its corners, insets, chips, type and
+/// rhythm through one of these, so a value moves once instead of per file.
+pub mod conversation {
+    use super::*;
+
+    /// A transcript card's corner: 8px, gpui-ai's `radius.lg` — the corner
+    /// its card frame, tool-call card, and code block all draw.
+    ///
+    /// Authored as a pixel value rather than a [`Radius`] step so
+    /// Operational's tighter ramp cannot take the transcript card below the
+    /// grammar's corner. [`panel::RADIUS`] stays the global card corner that
+    /// the explorer and the review pane expect (12px at Classic).
+    pub fn card_radius(theme: &Theme) -> Pixels {
+        theme.ui_px(8.)
+    }
+
+    /// A rule inside a card: [`Theme::border`] at 0.6 alpha — gpui-ai's
+    /// `surface::hairline`, so a separator inside a card reads as a divider
+    /// instead of a second frame.
+    pub fn hairline(theme: &Theme) -> Hsla {
+        theme.border.opacity(0.6)
+    }
+
+    /// The panel a card's body sits in: gpui-ai's `surface::inset` —
+    /// `p(md)` around `rounded(md)`.
+    ///
+    /// The fill is our palette's recessed body plane ([`Theme::output_code_bg`])
+    /// rather than the library's `muted.opacity(0.45)`: every body the
+    /// transcript holds here is tool or code text, which is painted in the
+    /// code plane so the code ink keeps its authored contrast (D1 keeps the
+    /// palette, the grammar lends the composition).
+    pub fn inset(theme: &Theme) -> Div {
+        div()
+            .w_full()
+            .min_w_0()
+            .p(inset_padding(theme))
+            .rounded(inset_radius(theme))
+            .bg(inset_fill(theme))
+    }
+
+    /// `p(md)`: 12px at the default density.
+    pub fn inset_padding(theme: &Theme) -> Pixels {
+        DynamicSpacing::Base12.px(theme)
+    }
+
+    /// The inset's own corner: gpui-ai `radius.md` (6px at Classic).
+    pub fn inset_radius(theme: &Theme) -> Pixels {
+        Radius::Medium.px(theme)
+    }
+
+    /// The recessed body fill an inset paints.
+    pub fn inset_fill(theme: &Theme) -> Hsla {
+        theme.output_code_bg
+    }
+
+    /// A chip: gpui-ai's `chip_frame` anatomy — a full-radius pill, `py(xxs)`,
+    /// an extra-small medium label ([`Role::Chip`]).
+    ///
+    /// `tone` is the tinted strength the library uses for lifecycle and tags
+    /// (the tone at 0.12 behind tone ink, `px(sm)`); `None` is its neutral
+    /// inset pill (our muted surface behind muted ink, `px(xs)`).
+    pub fn chip(theme: &Theme, tone: Option<Hsla>) -> Div {
+        let (fill, ink, padding_x) = match tone {
+            Some(tone) => (
+                tone.opacity(0.12),
+                tone,
+                DynamicSpacing::Base08.px(theme),
+            ),
+            None => (
+                theme.surface_secondary,
+                theme.text_muted,
+                DynamicSpacing::Base04.px(theme),
+            ),
+        };
+        Role::Chip.of(theme).apply(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(DynamicSpacing::Base03.px(theme))
+                .px(padding_x)
+                .py(DynamicSpacing::Base02.px(theme))
+                .rounded(Radius::Full.px(theme))
+                .bg(fill)
+                .text_color(ink),
+        )
+    }
+
+    /// One text role: the size, line box, and weight a surface paints
+    /// together. gpui-base's `TypographyTokens` bundle all three; [`TextSize`]
+    /// bundles only the first two, so the weight a surface means has to be
+    /// stated beside it — which is how the same role ends up semibold in one
+    /// file and regular in the next.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct TextRole {
+        pub size: Pixels,
+        pub line_height: Pixels,
+        pub weight: FontWeight,
+    }
+
+    impl TextRole {
+        /// Writes the role onto an element's text style.
+        pub fn apply<E: Styled>(self, element: E) -> E {
+            element
+                .text_size(self.size)
+                .line_height(self.line_height)
+                .font_weight(self.weight)
+        }
+    }
+
+    /// The transcript's text roles, resolved in our type scale.
+    pub enum Role {
+        /// Reading prose: 14/24 regular — gpui-base `sm`'s size on the
+        /// transcript's 24px body line. The line stays 24 because an inline
+        /// code wash paints at the line box, and a 20px box lets the next
+        /// line's wash paint through the previous one.
+        Prose,
+        /// Card body text: 13/18 regular — our UI default step.
+        Body,
+        /// A card's own label: 13/18 semibold, the weight gpui-ai's `title`
+        /// and `subtitle` carry.
+        BodyStrong,
+        /// Secondary body: 12/18 regular — thinking, tool output, hints. Our
+        /// aside pair, which rides the UI font size rather than Editor Size.
+        Aside,
+        /// A section or eyebrow label: 12/16 semibold — gpui-ai's `eyebrow`
+        /// and `subtitle` on the extra-small step (gpui-base `xs`, 12/16).
+        Label,
+        /// A chip's label: 12/16 medium — gpui-ai `chip_frame` exactly
+        /// (gpui-base `xs`, weight MEDIUM).
+        Chip,
+        /// Code ink: 13/20 regular — gpui-base `mono_md`, scaled by the
+        /// Editor font size like every code surface.
+        Mono,
+    }
+
+    impl Role {
+        pub fn of(self, theme: &Theme) -> TextRole {
+            let step = |size: TextSize, weight: FontWeight| TextRole {
+                size: size.px(theme),
+                line_height: size.line_height(theme),
+                weight,
+            };
+            match self {
+                Self::Prose => TextRole {
+                    size: theme.body_px(),
+                    line_height: theme.body_line_px(),
+                    weight: FontWeight::NORMAL,
+                },
+                Self::Body => step(TextSize::Default, FontWeight::NORMAL),
+                Self::BodyStrong => step(TextSize::Default, FontWeight::SEMIBOLD),
+                Self::Aside => TextRole {
+                    size: theme.aside_px(),
+                    line_height: theme.aside_line_px(),
+                    weight: FontWeight::NORMAL,
+                },
+                Self::Label => step(TextSize::Small, FontWeight::SEMIBOLD),
+                Self::Chip => step(TextSize::Small, FontWeight::MEDIUM),
+                Self::Mono => TextRole {
+                    size: theme.code_block_px(),
+                    line_height: theme.code_block_line_px(),
+                    weight: FontWeight::NORMAL,
+                },
+            }
+        }
+    }
+
+    /// One step of the prose rhythm: the space a markdown block puts above
+    /// the next, on gpui-ai's 4/8/12/16 spacing scale.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum BlockGap {
+        /// A tight join: a heading to its body, a list to its introducer.
+        Tight,
+        /// Between sibling blocks: paragraphs, code, lists, quotes, tables.
+        Section,
+        /// Above a heading, the one place a gap opens a new section.
+        Break,
+    }
+
+    impl BlockGap {
+        pub fn px(self, theme: &Theme) -> Pixels {
+            let step = match self {
+                Self::Tight => DynamicSpacing::Base08,
+                Self::Section => DynamicSpacing::Base12,
+                Self::Break => DynamicSpacing::Base16,
+            };
+            step.px(theme)
+        }
+    }
+
+    /// The meaning a status carries, independent of any one surface —
+    /// gpui-ai's `StatusTone`, so a lifecycle is described once.
+    ///
+    /// The shared tool lifecycle fills four of the five
+    /// (`ProgressState::Pending` neutral, `Running` info, `Complete` success,
+    /// `Failed` danger); **warning** is the fifth meaning: a result that is
+    /// not an error but is not whole either — a capped tool result, say.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StatusTone {
+        Neutral,
+        Info,
+        Success,
+        Warning,
+        Danger,
+    }
+
+    impl StatusTone {
+        /// The tone in Orbit's palette.
+        pub fn color(self, theme: &Theme) -> Hsla {
+            match self {
+                Self::Neutral => theme.text_muted,
+                Self::Info => theme.info,
+                Self::Success => theme.success,
+                Self::Warning => theme.warning,
+                Self::Danger => theme.error,
+            }
+        }
+    }
+}
+
 // ── Scrollbars (`ui/src/components/scrollbar.rs`) ───────────────────────
 
 /// Zed's `ScrollbarStyle`.
@@ -1618,5 +1848,92 @@ mod tests {
             AnimationDuration::Slow.duration(),
             Duration::from_millis(300)
         );
+    }
+
+    #[test]
+    fn transcript_card_corner_is_the_gpui_ai_one_in_both_chromes() {
+        // gpui-ai's `radius.lg` (8px), not the global 12px panel corner — and
+        // not Operational's tighter ramp, which would take it to 6.
+        for key in [crate::theme::ThemeKey::ORBIT, crate::theme::ThemeKey::OPERATIONAL] {
+            let theme = Theme::for_id(key);
+            assert_eq!(conversation::card_radius(&theme), px(8.), "{key:?}");
+        }
+        // The global panel corner is untouched: still 12px at Classic.
+        assert!(panel::RADIUS.px(&Theme::dark()) > conversation::card_radius(&Theme::dark()));
+    }
+
+    #[test]
+    fn transcript_inset_is_p12_with_a_medium_corner() {
+        let theme = default_theme();
+        assert!(close(conversation::inset_padding(&theme), 12.));
+        assert_eq!(conversation::inset_radius(&theme), Radius::Medium.px(&theme));
+        assert_eq!(conversation::inset_fill(&theme), theme.output_code_bg);
+    }
+
+    #[test]
+    fn transcript_type_roles_bundle_size_line_and_weight() {
+        let theme = default_theme();
+        let prose = conversation::Role::Prose.of(&theme);
+        assert!(close(prose.size, 14.));
+        assert!(close(prose.line_height, 24.));
+        assert_eq!(prose.weight, gpui::FontWeight::NORMAL);
+        // gpui-base `xs` is 12/16, and it is the chip and label step.
+        for role in [conversation::Role::Chip, conversation::Role::Label] {
+            let resolved = role.of(&theme);
+            assert!(close(resolved.size, 12.));
+            assert!(close(resolved.line_height, 16.));
+        }
+        assert_eq!(conversation::Role::Chip.of(&theme).weight, gpui::FontWeight::MEDIUM);
+        assert_eq!(
+            conversation::Role::Label.of(&theme).weight,
+            gpui::FontWeight::SEMIBOLD
+        );
+        // gpui-base `mono_md`.
+        let mono = conversation::Role::Mono.of(&theme);
+        assert!(close(mono.size, 13.));
+        assert!(close(mono.line_height, 20.));
+    }
+
+    #[test]
+    fn transcript_block_gaps_sit_on_the_4_8_12_16_scale() {
+        let theme = default_theme();
+        let gaps = [
+            (conversation::BlockGap::Tight, 8.),
+            (conversation::BlockGap::Section, 12.),
+            (conversation::BlockGap::Break, 16.),
+        ];
+        for (gap, expected) in gaps {
+            assert!(close(gap.px(&theme), expected), "{gap:?}");
+        }
+        // Every step is also a spacing token, so density moves the rhythm
+        // with the rest of the UI.
+        let compact = theme_with(14., 80);
+        assert_eq!(
+            conversation::BlockGap::Section.px(&compact),
+            DynamicSpacing::Base12.px(&compact)
+        );
+    }
+
+    #[test]
+    fn transcript_status_tones_are_five_and_ours() {
+        let theme = default_theme();
+        let tones = [
+            (conversation::StatusTone::Neutral, theme.text_muted),
+            (conversation::StatusTone::Info, theme.info),
+            (conversation::StatusTone::Success, theme.success),
+            (conversation::StatusTone::Warning, theme.warning),
+            (conversation::StatusTone::Danger, theme.error),
+        ];
+        for (tone, expected) in tones {
+            assert_eq!(tone.color(&theme), expected, "{tone:?}");
+        }
+    }
+
+    #[test]
+    fn transcript_hairline_softens_the_card_border() {
+        let theme = default_theme();
+        let hairline = conversation::hairline(&theme);
+        assert_eq!(hairline.h, theme.border.h);
+        assert!((hairline.a - theme.border.a * 0.6).abs() < 1e-6);
     }
 }
