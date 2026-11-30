@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use gpui::{
     AnyElement,
     ElementId,
-    FontWeight,
     HitboxBehavior,
     Hsla,
     ImageSource,
@@ -18,12 +17,17 @@ use gpui::{
     list,
     prelude::*,
     px,
-    relative,
 };
 use crate::app::{OrbitApp, file_icon_tile, nerd_font_family};
 use crate::message_scroller;
 use crate::theme::{self, Theme, ThemeMode};
-use crate::theme::tokens::{ButtonSize, DynamicSpacing, IconSize, Radius, TextSize, button, panel};
+use crate::theme::tokens::{
+    ButtonSize,
+    DynamicSpacing,
+    IconSize,
+    Radius,
+    conversation::{self, Role},
+};
 use crate::transcript::{ChatMessage, Step, SummaryRow};
 
 use super::code::{code_run};
@@ -234,7 +238,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
                     .flex()
                     .justify_center()
                     .px(DynamicSpacing::Base20.px(&theme))
-                    .pb(px(14.))
+                    .pb(DynamicSpacing::Base12.px(&theme))
                     .child(
                         div()
                             .w_full()
@@ -281,7 +285,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
                 .get(last_ix)
                 .and_then(|message| message.generation_time());
             let footer = div()
-                .mt(px(10.))
+                .mt(DynamicSpacing::Base12.px(&theme))
                 .px(DynamicSpacing::Base04.px(&theme))
                 .child(render_message_footer(
                     copy_text,
@@ -302,7 +306,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
                 .flex()
                 .justify_center()
                 .px(DynamicSpacing::Base20.px(&theme))
-                .pb(px(22.))
+                .pb(DynamicSpacing::Base24.px(&theme))
                 .child(
                     div()
                         .w_full()
@@ -524,9 +528,9 @@ pub(crate) fn render_summary_card(row: &SummaryRow, paint: &RowPaint) -> AnyElem
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
         // Square hover fill over a rounded card otherwise; see the tool card.
-        .rounded_t(panel::RADIUS.px(&theme))
+        .rounded_t(conversation::card_radius(&theme))
         .when(!expanded, |header| {
-            header.rounded_b(panel::RADIUS.px(&theme))
+            header.rounded_b(conversation::card_radius(&theme))
         })
         .cursor_pointer()
         .hover(|style| style.bg(theme.overlay_strong))
@@ -541,21 +545,23 @@ pub(crate) fn render_summary_card(row: &SummaryRow, paint: &RowPaint) -> AnyElem
         })
         .child(activity_badge(icon, theme.accent_text, theme))
         .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
+            Role::BodyStrong
+                .of(&theme)
+                .apply(div().flex_none().text_color(theme.text_primary))
                 .child(label),
         )
         .when(has_detail, |header| {
             header.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(TextSize::Small.px(&theme))
-                    .text_color(theme.text_muted)
+                Role::Aside
+                    .of(&theme)
+                    .apply(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_color(theme.text_muted),
+                    )
                     .child(detail),
             )
         })
@@ -575,7 +581,7 @@ pub(crate) fn render_summary_card(row: &SummaryRow, paint: &RowPaint) -> AnyElem
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
@@ -594,7 +600,7 @@ pub(crate) fn summary_card_body(markdown: &str, paint: &RowPaint) -> impl IntoEl
         .w_full()
         .min_w_0()
         .border_t_1()
-        .border_color(theme.border)
+        .border_color(conversation::hairline(&theme))
         .px(DynamicSpacing::Base12.px(&theme))
         .py(DynamicSpacing::Base08.px(&theme))
         .child(render_prose(
@@ -652,9 +658,9 @@ pub(crate) fn render_notice_card(row: &SummaryRow, label: &str, paint: &RowPaint
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
-        .rounded_t(panel::RADIUS.px(&theme))
+        .rounded_t(conversation::card_radius(&theme))
         .when(!expanded, |header| {
-            header.rounded_b(panel::RADIUS.px(&theme))
+            header.rounded_b(conversation::card_radius(&theme))
         })
         .when(collapsible, |header| {
             header
@@ -672,21 +678,23 @@ pub(crate) fn render_notice_card(row: &SummaryRow, label: &str, paint: &RowPaint
         })
         .child(activity_badge("icons/info.svg", theme.accent_text, theme))
         .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
+            Role::BodyStrong
+                .of(&theme)
+                .apply(div().flex_none().text_color(theme.text_primary))
                 .child(label),
         )
         .when(!expanded, |header| {
             header.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(TextSize::Small.px(&theme))
-                    .text_color(theme.text_muted)
+                Role::Aside
+                    .of(&theme)
+                    .apply(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_color(theme.text_muted),
+                    )
                     .child(preview),
             )
         })
@@ -708,7 +716,7 @@ pub(crate) fn render_notice_card(row: &SummaryRow, label: &str, paint: &RowPaint
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
@@ -760,8 +768,8 @@ pub(crate) fn render_user_bubble(message: &ChatMessage, paint: &RowPaint, cx: &g
                                 "user-image".into(),
                                 (ix as u64) << 20 | image_ix as u64,
                             ))
-                            .size(px(112.))
-                            .rounded(panel::RADIUS.px(&theme))
+                            .size(conversation::attachment_tile_size(&theme))
+                            .rounded(conversation::card_radius(&theme))
                             .border_1()
                             .border_color(theme.border)
                             .overflow_hidden()
@@ -785,16 +793,19 @@ pub(crate) fn render_user_bubble(message: &ChatMessage, paint: &RowPaint, cx: &g
         })
         .when(!body.trim().is_empty(), |column| {
             column.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .rounded(panel::RADIUS.px(&theme))
-                    .bg(theme.output_user_bg)
-                    .text_color(theme.output_user_fg)
-                    .px(DynamicSpacing::Base12.px(&theme))
-                    .py(DynamicSpacing::Base08.px(&theme))
-                    .text_size(theme.body_px())
-                    .whitespace_normal()
+                Role::Prose
+                    .of(&theme)
+                    .apply(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .rounded(conversation::card_radius(&theme))
+                            .bg(theme.output_user_bg)
+                            .text_color(theme.output_user_fg)
+                            .px(DynamicSpacing::Base12.px(&theme))
+                            .py(DynamicSpacing::Base08.px(&theme))
+                            .whitespace_normal(),
+                    )
                     .child(render_prose(
                         body,
                         ix,
@@ -867,24 +878,16 @@ pub(crate) fn user_file_chip(
         range,
         selection_color(theme),
     );
-    div()
+    // The chip anatomy is the conversation's: full radius, `px(sm) py(xxs)`,
+    // an extra-small label. `Role::Chip`'s 16px line box is what keeps the
+    // glyphs sitting level with the 20px tile instead of low in a taller
+    // inherited line. It keeps its hairline edge because it stands alone on
+    // the bubble rather than inside a bordered row.
+    conversation::chip(&theme, None)
         .debug_selector(move || format!("user-file-{ix}-{file_ix}"))
-        .flex_none()
-        .h(ButtonSize::Medium.height(&theme))
-        // One line box tall, exactly like `button_frame`: a taller inherited
-        // line height centres the box but leaves the glyphs sitting low in it,
-        // which reads as the icon being too high beside the path.
-        .line_height(relative(1.))
-        // Symmetric inset: the icon and the path's trailing edge sit the same
-        // distance from the chip's borders, so the pair reads centred.
-        .px(DynamicSpacing::Base06.px(&theme))
         .gap(DynamicSpacing::Base06.px(&theme))
-        .rounded(button::radius(ButtonSize::Medium).px(&theme))
         .border_1()
         .border_color(theme.border)
-        .bg(theme.surface_elevated)
-        .flex()
-        .items_center()
         .child(
             div()
                 .debug_selector(move || format!("user-file-tile-{ix}-{file_ix}"))
@@ -897,7 +900,7 @@ pub(crate) fn user_file_chip(
             div()
                 .debug_selector(move || format!("user-file-text-{ix}-{file_ix}"))
                 .min_w_0()
-                .max_w(px(360.))
+                .max_w(conversation::file_chip_text_width(&theme))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .child(SelectableText::new(
@@ -1154,7 +1157,7 @@ pub(crate) fn activity_badge(icon: &'static str, tone: Hsla, theme: Theme) -> im
     };
     div()
         .flex_none()
-        .size(px(22.))
+        .size(ButtonSize::Default.height(&theme))
         .rounded(Radius::Medium.px(&theme))
         .bg(tone.opacity(wash))
         .flex()
