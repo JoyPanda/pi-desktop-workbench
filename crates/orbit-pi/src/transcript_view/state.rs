@@ -21,7 +21,8 @@ use crate::theme::Theme;
 use crate::transcript::ChatMessage;
 
 use super::selection::{TextSelectionState};
-use super::{TableBreakout, WheelGesture};
+use super::thinking::{WheelGesture};
+use super::{TableBreakout};
 
 /// Opens the changed-files Review in the side pane (see `sidepane.rs`) —
 /// handed down from the app so the transcript's Review buttons can point
