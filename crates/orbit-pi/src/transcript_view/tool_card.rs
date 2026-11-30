@@ -19,7 +19,6 @@ use gpui::{
     StyledText,
     div,
     prelude::*,
-    px,
 };
 use gpui_ai::{stream::{ProgressState, Progressive}, tool_call::ToolInvocation};
 use gpui_ai::tool_call as gpui_ai_tool;
@@ -31,13 +30,11 @@ use crate::message_scroller::MessageScrollerState;
 use crate::theme::{self, Theme, ThemeMode};
 use crate::theme::tokens::{
     BORDER_WIDTH,
-    BufferLineHeight,
     ButtonSize,
     DynamicSpacing,
     IconSize,
     Radius,
-    TextSize,
-    panel,
+    conversation::{self, Role, StatusTone},
 };
 use crate::transcript::{Step, ToolCall, ToolFacts};
 
@@ -74,8 +71,8 @@ pub(crate) const OUTPUT_PREVIEW_LINES: usize = 12;
 /// (the copy button always carries the full captured text).
 pub(crate) const OUTPUT_EXPANDED_PAINT_LINES: usize = 400;
 /// Inline edit diff — an edit/write tool's `oldText`/`newText` shown as a
-/// compact diff. Text size tracks the editor font; the row is one code line.
-pub(crate) const EDIT_DIFF_TEXT_SIZE: f32 = 13.;
+/// compact diff. Text rides [`Role::Mono`]; the row is one code line.
+///
 /// Copy feedback for an inline edit diff; section `3` never collides with
 /// Arguments (`0`) / Output (`1`) / code block (`2`).
 pub(crate) const EDIT_DIFF_COPY_SECTION: u8 = 3;
@@ -278,7 +275,7 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
@@ -292,50 +289,47 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
-        .text_size(TextSize::Default.px(&theme))
-        .line_height(BufferLineHeight::Standard.relative())
         .child(glyph(
             "icons/task.svg",
             IconSize::Small.px(&theme),
             theme.text_muted,
         ))
         .child(
-            div()
-                .flex_none()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.accent_text)
+            Role::BodyStrong.of(&theme)
+                .apply(div().flex_none().text_color(theme.accent_text))
                 .child(tr!("transcript_view.question")),
         );
     if questions.len() > 1 {
         header = header.child(
-            div()
-                .flex_none()
-                .text_size(TextSize::Small.px(&theme))
-                .text_color(theme.text_muted)
+            Role::Aside
+                .of(&theme)
+                .apply(div().flex_none().text_color(theme.text_muted))
                 .child(tr!("transcript.asked", count = questions.len())),
         );
     }
     if declined {
         header = header.child(
-            div()
-                .flex_1()
-                .flex()
-                .justify_end()
-                .text_size(TextSize::Small.px(&theme))
-                .text_color(theme.text_muted)
+            Role::Aside
+                .of(&theme)
+                .apply(div().flex_1().flex().justify_end().text_color(theme.text_muted))
                 .child(tr!("transcript_view.no_answer")),
         );
     } else if tool.failed {
         header = header.child(div().flex_1().flex().justify_end().child(glyph(
             "icons/stop.svg",
             IconSize::XSmall.px(&theme),
-            theme.error,
+            StatusTone::Danger.color(&theme),
         )));
     }
     card = card.child(header);
 
     // ── body: one block per question ──
-    let mut body = div().px(px(10.)).pb(px(10.)).flex().flex_col().gap(px(10.));
+    let mut body = div()
+        .px(DynamicSpacing::Base12.px(&theme))
+        .pb(DynamicSpacing::Base12.px(&theme))
+        .flex()
+        .flex_col()
+        .gap(DynamicSpacing::Base12.px(&theme));
     for question in &questions {
         let mut block = div()
             .flex()
@@ -346,29 +340,16 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
             .items_center()
             .gap(DynamicSpacing::Base06.px(&theme));
         if !question.header.trim().is_empty() {
+            // The question's own tag: a neutral chip, so a header reads as a
+            // tag instead of a second line of text.
             head = head.child(
-                div()
-                    .flex_none()
-                    .px(DynamicSpacing::Base06.px(&theme))
-                    .py(px(1.))
-                    .rounded(Radius::Small.px(&theme))
-                    .bg(theme.overlay_strong)
-                    .text_size(TextSize::XSmall.px(&theme))
-                    .line_height(theme.ui_px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text_muted)
-                    .child(SharedString::from(question.header.clone())),
+                conversation::chip(&theme, None).child(SharedString::from(question.header.clone())),
             );
         }
         head = head.child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .whitespace_normal()
-                .text_size(TextSize::Default.px(&theme))
-                .line_height(theme.ui_px(18.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.text_primary)
+            Role::BodyStrong
+                .of(&theme)
+                .apply(div().min_w_0().flex_1().whitespace_normal().text_color(theme.text_primary))
                 .child(SharedString::from(question.question.clone())),
         );
         block = block.child(head);
@@ -379,7 +360,7 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
             answered.and_then(|envelope| ask::envelope_answer(envelope, &question.question));
         let custom = answer.filter(|answer| !ask::answer_is_option_selection(question, answer));
 
-        let mut list = div().flex().flex_col().gap(px(1.));
+        let mut list = div().flex().flex_col().gap(DynamicSpacing::Base01.px(&theme));
         for (ix, option) in question.options.iter().enumerate() {
             let chosen =
                 answer.is_some_and(|answer| ask::answer_includes_label(answer, &option.label));
@@ -395,29 +376,23 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
                 .when(chosen, |row| row.bg(theme.surface_selected));
             // A plain number keeps the list readable at a glance.
             row = row.child(
-                div()
-                    .flex_none()
-                    .text_size(TextSize::Small.px(&theme))
-                    .line_height(theme.ui_px(17.))
-                    .text_color(if chosen {
+                Role::Aside
+                    .of(&theme)
+                    .apply(div().flex_none().text_color(if chosen {
                         theme.accent_text
                     } else {
                         theme.text_muted
-                    })
+                    }))
                     .child(format!("{}.", ix + 1)),
             );
             row = row.child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .whitespace_normal()
-                    .text_size(TextSize::Small.px(&theme))
-                    .line_height(theme.ui_px(17.))
-                    .text_color(if chosen {
+                Role::Aside
+                    .of(&theme)
+                    .apply(div().min_w_0().flex_1().whitespace_normal().text_color(if chosen {
                         theme.text_primary
                     } else {
                         theme.text_secondary
-                    })
+                    }))
                     .child(SharedString::from(option.label.clone())),
             );
             if chosen {
@@ -442,21 +417,15 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
                     .rounded(Radius::Medium.px(&theme))
                     .bg(theme.accent.opacity(0.10))
                     .child(
-                        div()
-                            .flex_none()
-                            .text_size(TextSize::Small.px(&theme))
-                            .line_height(theme.ui_px(17.))
-                            .text_color(theme.accent_text)
+                        Role::Aside
+                            .of(&theme)
+                            .apply(div().flex_none().text_color(theme.accent_text))
                             .child("A."),
                     )
                     .child(
-                        div()
-                            .min_w_0()
-                            .flex_1()
-                            .whitespace_normal()
-                            .text_size(TextSize::Small.px(&theme))
-                            .line_height(theme.ui_px(17.))
-                            .text_color(theme.text_primary)
+                        Role::Aside
+                            .of(&theme)
+                            .apply(div().min_w_0().flex_1().whitespace_normal().text_color(theme.text_primary))
                             .child(SharedString::from(answer.to_string())),
                     ),
             );
@@ -465,11 +434,13 @@ pub(crate) fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)
 
         if waiting {
             block = block.child(
-                div()
-                    .px(DynamicSpacing::Base08.px(&theme))
-                    .text_size(TextSize::Small.px(&theme))
-                    .line_height(theme.ui_px(15.))
-                    .text_color(theme.text_muted)
+                Role::Aside
+                    .of(&theme)
+                    .apply(
+                        div()
+                            .px(DynamicSpacing::Base08.px(&theme))
+                            .text_color(theme.text_muted),
+                    )
                     .child(tr!("transcript_view.waiting_for_an_answer")),
             );
         }
@@ -610,29 +581,29 @@ pub(crate) fn render_activity_card(
         .w_full()
         .min_w_0()
         .overflow_hidden()
-        .rounded(panel::RADIUS.px(&theme))
+        .rounded(conversation::card_radius(&theme))
         .border_1()
         .border_color(theme.border)
         .bg(theme.overlay)
         .child(
-            div()
-                .min_h(DynamicSpacing::Base32.px(&theme))
-                // The identity slot brings gpui-component's header padding
-                // (`md`), which is the same inset the detail sections below
-                // use; the row adds only its trailing inset.
-                .pr(DynamicSpacing::Base08.px(&theme))
-                .flex()
-                .items_center()
-                .gap(DynamicSpacing::Base08.px(&theme))
-                .text_size(TextSize::Default.px(&theme))
-                .line_height(BufferLineHeight::Standard.relative())
-                .rounded_t(panel::RADIUS.px(&theme))
-                .when(header_is_only_child, |row| {
-                    row.rounded_b(panel::RADIUS.px(&theme))
-                })
-                .when(has_detail, |row| row.cursor_pointer())
-                .hover(|style| style.bg(theme.overlay_strong))
-                .child(tool_card_identity(tool, &action, pulse, key))
+            Role::Body.of(&theme).apply(
+                div()
+                    .min_h(DynamicSpacing::Base32.px(&theme))
+                    // The identity slot brings gpui-component's header padding
+                    // (`md`), which is the same inset the detail sections below
+                    // use; the row adds only its trailing inset.
+                    .pr(DynamicSpacing::Base08.px(&theme))
+                    .flex()
+                    .items_center()
+                    .gap(DynamicSpacing::Base08.px(&theme))
+                    .rounded_t(conversation::card_radius(&theme))
+                    .when(header_is_only_child, |row| {
+                        row.rounded_b(conversation::card_radius(&theme))
+                    })
+                    .when(has_detail, |row| row.cursor_pointer())
+                    .hover(|style| style.bg(theme.overlay_strong)),
+            )
+            .child(tool_card_identity(tool, &action, pulse, key))
                 .when(!detail.is_empty(), |row| {
                     if is_command {
                         // Terminal preview: a muted prompt sigil then the
@@ -640,27 +611,27 @@ pub(crate) fn render_activity_card(
                         // like the expanded detail.
                         let tokens = highlight::tokenize_cached(highlight::Lang::Shell, &detail);
                         row.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .flex()
-                                .items_center()
-                                .gap(DynamicSpacing::Base06.px(&theme))
-                                .font_family(theme::code_font_family())
-                                .text_size(theme.aside_px())
-                                .line_height(theme.aside_line_px())
-                                .child(div().flex_none().text_color(theme.text_muted).child("$"))
-                                .child(
-                                    div().min_w_0().overflow_hidden().whitespace_nowrap().child(
-                                        syntax_styled(
-                                            &detail,
-                                            tokens.first().map(Vec::as_slice),
-                                            theme.text_secondary,
-                                            theme,
-                                        ),
+                            Role::Aside.of(&theme).apply(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .flex()
+                                    .items_center()
+                                    .gap(DynamicSpacing::Base06.px(&theme))
+                                    .font_family(theme::code_font_family()),
+                            )
+                            .child(div().flex_none().text_color(theme.text_muted).child("$"))
+                            .child(
+                                div().min_w_0().overflow_hidden().whitespace_nowrap().child(
+                                    syntax_styled(
+                                        &detail,
+                                        tokens.first().map(Vec::as_slice),
+                                        theme.text_secondary,
+                                        theme,
                                     ),
                                 ),
+                            ),
                         )
                     } else if let Some(url) = tool_url(tool) {
                         // A fetch tool's preview is the URL itself: a link
@@ -723,70 +694,70 @@ pub(crate) fn render_activity_card(
                         )
                     }
                 })
-                .when_some(truncation_chip(&tool.facts, theme), |row, chip| {
-                    row.child(chip)
-                })
-                .when(has_diff, |row| {
-                    row.child(render_line_delta(added, removed, theme))
-                })
-                .when_some(diff.clone(), |row, rows| {
-                    let copied = copied_sections
-                        .borrow()
-                        .get(&(key.0, key.1, EDIT_DIFF_COPY_SECTION))
-                        .is_some_and(|at| at.elapsed() < COPY_FEEDBACK);
-                    let patch = edit_patch_text(&rows);
-                    let copied_sections = copied_sections.clone();
-                    row.child(
-                        icon_button_frame(
-                            div().id(ElementId::NamedInteger(
-                                "copy-edit-diff".into(),
-                                (key.0 as u64) << 16 | key.1 as u64,
-                            )),
-                            &theme,
-                            ButtonSize::Compact,
-                        )
-                        .tip(tr!("transcript.copy_diff"))
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.overlay_strong))
-                        .child(glyph(
-                            if copied {
-                                "icons/check.svg"
-                            } else {
-                                "icons/copy.svg"
-                            },
-                            ButtonSize::Compact.icon_size().px(&theme),
-                            if copied {
-                                theme.success
-                            } else {
-                                theme.text_muted
-                            },
-                        ))
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(patch.clone()));
-                            copied_sections
-                                .borrow_mut()
-                                .insert((key.0, key.1, EDIT_DIFF_COPY_SECTION), Instant::now());
-                            cx.stop_propagation();
-                            cx.refresh_windows();
-                        }),
+            .when_some(truncation_chip(&tool.facts, theme), |row, chip| {
+                row.child(chip)
+            })
+            .when(has_diff, |row| {
+                row.child(render_line_delta(added, removed, theme))
+            })
+            .when_some(diff.clone(), |row, rows| {
+                let copied = copied_sections
+                    .borrow()
+                    .get(&(key.0, key.1, EDIT_DIFF_COPY_SECTION))
+                    .is_some_and(|at| at.elapsed() < COPY_FEEDBACK);
+                let patch = edit_patch_text(&rows);
+                let copied_sections = copied_sections.clone();
+                row.child(
+                    icon_button_frame(
+                        div().id(ElementId::NamedInteger(
+                            "copy-edit-diff".into(),
+                            (key.0 as u64) << 16 | key.1 as u64,
+                        )),
+                        &theme,
+                        ButtonSize::Compact,
                     )
-                })
-                .child(glyph(
-                    if has_detail && tool_open {
-                        "icons/chevron-down.svg"
-                    } else if has_detail {
-                        "icons/chevron-right.svg"
-                    } else {
-                        // Placeholder keeps the row height stable either way.
-                        "icons/chevron-right.svg"
-                    },
-                    IconSize::XSmall.px(&theme),
-                    if has_detail {
-                        theme.text_muted
-                    } else {
-                        theme.text_muted.opacity(0.)
-                    },
-                )),
+                    .tip(tr!("transcript.copy_diff"))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(theme.overlay_strong))
+                    .child(glyph(
+                        if copied {
+                            "icons/check.svg"
+                        } else {
+                            "icons/copy.svg"
+                        },
+                        ButtonSize::Compact.icon_size().px(&theme),
+                        if copied {
+                            StatusTone::Success.color(&theme)
+                        } else {
+                            theme.text_muted
+                        },
+                    ))
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(patch.clone()));
+                        copied_sections
+                            .borrow_mut()
+                            .insert((key.0, key.1, EDIT_DIFF_COPY_SECTION), Instant::now());
+                        cx.stop_propagation();
+                        cx.refresh_windows();
+                    }),
+                )
+            })
+            .child(glyph(
+                if has_detail && tool_open {
+                    "icons/chevron-down.svg"
+                } else if has_detail {
+                    "icons/chevron-right.svg"
+                } else {
+                    // Placeholder keeps the row height stable either way.
+                    "icons/chevron-right.svg"
+                },
+                IconSize::XSmall.px(&theme),
+                if has_detail {
+                    theme.text_muted
+                } else {
+                    theme.text_muted.opacity(0.)
+                },
+            )),
         );
     // A failed run carries its first error line right on the card — the
     // fact a user scanning the turn needs, without opening the detail.
@@ -834,24 +805,18 @@ pub(crate) fn truncation_label(facts: &ToolFacts) -> Option<String> {
     })
 }
 
-/// A compact header chip for a tool whose result pi capped. Warn-colored —
+/// A compact header chip for a tool whose result pi capped. Warning-toned —
 /// the agent saw only part of the data — so the reader learns it without
 /// expanding the output.
 pub(crate) fn truncation_chip(facts: &ToolFacts, theme: Theme) -> Option<AnyElement> {
     let label = truncation_label(facts)?;
+    let warning = StatusTone::Warning.color(&theme);
     Some(
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(DynamicSpacing::Base03.px(&theme))
-            .text_size(TextSize::Small.px(&theme))
-            .line_height(theme.ui_px(15.))
-            .text_color(theme.warning)
+        conversation::chip(&theme, Some(warning))
             .child(glyph(
                 "icons/tools/truncated.svg",
                 IconSize::XSmall.px(&theme),
-                theme.warning,
+                warning,
             ))
             .child(label)
             .into_any_element(),
@@ -888,12 +853,13 @@ pub(crate) fn error_snippet(tool: &ToolCall) -> String {
 /// when nothing was captured).
 pub(crate) fn render_tool_error_strip(tool: &ToolCall, round_bottom: bool, theme: Theme) -> impl IntoElement {
     let snippet = error_snippet(tool);
+    let danger = StatusTone::Danger.color(&theme);
     div()
         .w_full()
         .border_t_1()
-        .border_color(theme.border)
-        .bg(theme.error.opacity(0.07))
-        .when(round_bottom, |s| s.rounded_b(panel::RADIUS.px(&theme)))
+        .border_color(conversation::hairline(&theme))
+        .bg(danger.opacity(0.07))
+        .when(round_bottom, |s| s.rounded_b(conversation::card_radius(&theme)))
         .px(DynamicSpacing::Base08.px(&theme))
         .py(DynamicSpacing::Base04.px(&theme))
         .flex()
@@ -903,16 +869,12 @@ pub(crate) fn render_tool_error_strip(tool: &ToolCall, round_bottom: bool, theme
         .child(glyph(
             "icons/stop.svg",
             IconSize::XSmall.px(&theme),
-            theme.error,
+            danger,
         ))
         .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .truncate()
-                .text_size(TextSize::Small.px(&theme))
-                .line_height(BufferLineHeight::Standard.relative())
-                .text_color(theme.error)
+            Role::Aside
+                .of(&theme)
+                .apply(div().min_w_0().flex_1().truncate().text_color(danger))
                 .child(snippet),
         )
 }
@@ -977,10 +939,12 @@ pub(crate) fn render_tool_detail(
                 .w_full()
                 .min_w_0()
                 .border_t_1()
-                .border_color(theme.border)
+                .border_color(conversation::hairline(&theme))
                 // With no sections below it, the diff is the card's last
                 // child and carries its bottom radius.
-                .when(!has_sections, |d| d.rounded_b(panel::RADIUS.px(&theme)))
+                .when(!has_sections, |d| {
+                    d.rounded_b(conversation::card_radius(&theme))
+                })
                 .child(render_edit_diff(
                     rows,
                     key,
@@ -991,33 +955,22 @@ pub(crate) fn render_tool_detail(
         );
     }
     if has_sections {
-        // One recessed terminal surface holds every section, divided by a
-        // hairline: a command reads top-to-bottom — input, then output — the
-        // way a shell transcript does, instead of two blocks whose only
-        // boundary is a gap. The surface is the code plane, the same
-        // treatment a markdown code block takes.
-        let mut surface = div()
-            .w_full()
-            .min_w_0()
-            .bg(theme.output_code_bg)
-            .flex()
-            .flex_col()
-            // The surface is always the card's last child, so it carries the
-            // card's bottom radius (gpui clips children to a rectangle).
-            .rounded_b(panel::RADIUS.px(&theme))
-            // Without a diff above it, the surface owns the rule that
-            // separates it from the card header.
-            .when(diff.is_none(), |s| {
-                s.border_t_1().border_color(theme.border)
-            });
+        // One inset panel holds every section, divided by a hairline: a
+        // command reads top-to-bottom — input, then output — the way a shell
+        // transcript does, instead of two blocks whose only boundary is a
+        // gap. It is the code plane (`conversation::inset`), the same
+        // treatment a markdown code block's body takes, and it sits one card
+        // padding in from the frame so the card reads as a card instead of a
+        // full-bleed slab.
+        let mut sections_panel = conversation::inset(&theme).flex().flex_col();
         for (section_ix, (section, label, content, lang, prompt)) in
             sections.into_iter().enumerate()
         {
             if section_ix > 0 {
-                surface =
-                    surface.child(div().w_full().h(BORDER_WIDTH).flex_none().bg(theme.border));
+                sections_panel = sections_panel
+                    .child(div().w_full().h(BORDER_WIDTH).flex_none().bg(conversation::hairline(&theme)));
             }
-            surface = surface.child(render_detail_section(
+            sections_panel = sections_panel.child(render_detail_section(
                 key,
                 section,
                 &label,
@@ -1030,7 +983,19 @@ pub(crate) fn render_tool_detail(
                 theme,
             ));
         }
-        container = container.child(surface);
+        container = container.child(
+            div()
+                .w_full()
+                .min_w_0()
+                .px(conversation::inset_padding(&theme))
+                .pb(conversation::inset_padding(&theme))
+                // Without a diff above it, this wrapper owns the rule that
+                // separates the panel from the card header.
+                .when(diff.is_none(), |s| {
+                    s.border_t_1().border_color(conversation::hairline(&theme))
+                })
+                .child(sections_panel),
+        );
     }
     container
 }
@@ -1084,27 +1049,21 @@ pub(crate) fn render_detail_section(
         .min_w_0()
         .flex()
         .flex_col()
-        // The label row: a quiet heading on the terminal surface, with the
-        // copy control pinned right so every section's action shares one
-        // axis.
+        // The label row: a quiet heading on the inset panel, with the copy
+        // control pinned right so every section's action shares one axis.
+        // The panel's own `p(md)` is the horizontal inset here.
         .child(
             div()
                 .w_full()
                 .min_w_0()
                 .h(ButtonSize::Default.height(&theme))
-                .px(DynamicSpacing::Base12.px(&theme))
                 .flex()
                 .items_center()
                 .gap(DynamicSpacing::Base08.px(&theme))
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(TextSize::Small.px(&theme))
-                        .line_height(theme.ui_px(15.))
-                        .text_color(theme.text_muted)
+                    Role::Label
+                        .of(&theme)
+                        .apply(div().flex_1().min_w_0().truncate().text_color(theme.text_muted))
                         .child(label.to_string()),
                 )
                 .child(
@@ -1127,7 +1086,7 @@ pub(crate) fn render_detail_section(
                         },
                         ButtonSize::Default.icon_size().px(&theme),
                         if copied {
-                            theme.success
+                            StatusTone::Success.color(&theme)
                         } else {
                             theme.text_muted
                         },
@@ -1145,19 +1104,20 @@ pub(crate) fn render_detail_section(
             div()
                 .w_full()
                 .min_w_0()
-                .px(DynamicSpacing::Base12.px(&theme))
-                .pb(DynamicSpacing::Base08.px(&theme))
+                .pb(DynamicSpacing::Base04.px(&theme))
                 .flex()
                 .items_start()
                 .gap(DynamicSpacing::Base08.px(&theme))
                 .when(prompt, |row| {
                     row.child(
-                        div()
-                            .flex_none()
-                            .font_family(theme::code_font_family())
-                            .text_size(theme.aside_px())
-                            .line_height(theme.aside_line_px())
-                            .text_color(theme.text_muted)
+                        Role::Aside
+                            .of(&theme)
+                            .apply(
+                                div()
+                                    .flex_none()
+                                    .font_family(theme::code_font_family())
+                                    .text_color(theme.text_muted),
+                            )
                             .child("$"),
                     )
                 })
@@ -1244,16 +1204,18 @@ pub(crate) fn render_detail_body(
     theme: Theme,
 ) -> AnyElement {
     let tokens = lang.map(|lang| highlight::tokenize_cached(lang, content));
-    div()
-        .flex_1()
-        .min_w_0()
-        .font_family(theme::code_font_family())
-        .text_size(theme.aside_px())
-        .line_height(theme.aside_line_px())
-        .text_color(theme.output_code_fg)
-        .whitespace_normal()
-        .flex()
-        .flex_col()
+    Role::Aside
+        .of(&theme)
+        .apply(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(theme::code_font_family())
+                .text_color(theme.output_code_fg)
+                .whitespace_normal()
+                .flex()
+                .flex_col(),
+        )
         .children(visible.iter().enumerate().map(move |(line_ix, line)| {
             let line_id = ElementId::NamedInteger(
                 "detail-line".into(),
@@ -1575,9 +1537,9 @@ pub(crate) fn render_edit_diff_row(
         return div()
             .w_full()
             .flex_none()
-            .h(px(9.))
+            .h(DynamicSpacing::Base08.px(&theme))
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(conversation::hairline(&theme))
             .into_any_element();
     }
     let line_id = ElementId::NamedInteger(
@@ -1601,18 +1563,17 @@ pub(crate) fn render_edit_diff_row(
         ),
         _ => (None, None, None, theme.text_muted, ""),
     };
-    div()
+    let mono = Role::Mono.of(&theme);
+    mono.apply(div()
         .w_full()
         .min_w_0()
-        .min_h(theme.code_px(18.))
+        .min_h(mono.line_height)
         .flex()
         .font_family(theme::code_font_family())
-        .text_size(theme.code_px(EDIT_DIFF_TEXT_SIZE))
-        .line_height(theme.code_px(18.))
         .when_some(edge, |row, edge| row.border_l_2().border_color(edge))
         .child(
             div()
-                .w(px(24.))
+                .w(DynamicSpacing::Base24.px(&theme))
                 .flex_none()
                 .flex()
                 .items_start()
@@ -1633,7 +1594,7 @@ pub(crate) fn render_edit_diff_row(
                 .when_some(body_bg, |body, bg| body.bg(bg))
                 .text_color(theme.code_text)
                 .child(diff_row_text(row, line_id, theme)),
-        )
+        ))
         .into_any_element()
 }
 
