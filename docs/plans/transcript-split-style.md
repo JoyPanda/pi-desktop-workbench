@@ -1,10 +1,12 @@
 # Plan — Split transcript_view, restyle it on gpui-ai's grammar, share the display logic
 
-**Status:** Steps 1–3 implemented on `feat/transcript-split-style` (split: 11
-commits; style pass: 11 commits on `conversation` tokens; dock tool cards:
-`41980ea`). Suite 1563/0/7 on macOS. Outstanding: the owner's visual acceptance
-(D8) and the dock-selection decision (§5.1); the migration branch's Windows gate
-still precedes any merge (D9).
+**Status:** Steps 1–3b implemented on `feat/transcript-split-style` (split: 11
+commits; style pass: 11 commits on `conversation` tokens + owner alignment
+`e9f9939`; dock tool cards `41980ea`; dock selection `e695690`+`23abe0d`). Suite
+1564/0/7 on macOS. Outstanding: the owner's visual acceptance (D8, including the
+dock wheel/selection coexistence check), the migration branch's Windows gate and
+fork review (D9) — the owner runs both after this branch's code work, which is now
+complete.
 **Owner:** TBD
 **Scope:** `crates/orbit-pi/src/transcript_view.rs` (12,898 lines), its 9 external
 consumers, `theme/tokens.rs`, `app/subagent_ui.rs`. No palette change, no motion work.
@@ -194,6 +196,20 @@ then the dock's copy affordance is unchanged from before. The card chrome itself
 landed as planned: `render_dock_tool_card` / `render_dock_tool_output` in `tool_card.rs`,
 `dock_tool_snapshot` capped at name + error flag, `tool_card_identity` namespaced ids
 (`dock-tool-N` vs `tool-N`), row sequence and scroll math untouched.
+
+**Closed (Step 3b, owner approved):** the dock now has its own selection through the
+shared protocol. `register_text_selection` takes a `MessageText = Rc<dyn Fn(usize) ->
+String>` lookup instead of `Rc<RefCell<Vec<ChatMessage>>>` — selection.rs imports no
+surface types and stays a leaf; the main call site adapts mechanically with its
+selection tests byte-unchanged. `text_selection_menu` takes `TextMenuIds`
+(`TRANSCRIPT_MENU_IDS` / `DOCK_MENU_IDS`) so both surfaces paint the same menu without
+id collisions. Dock state is `OrbitApp::subagent_selection` (per shown leaf, reset on
+leaf switch like the folds, never the transcript's cell); `dock_message_rows` brackets
+each row with `TextScopeGuard` so markdown and tool-card text render as `SelectableText`;
+`dock_selection_layer` mounts the handlers on a canvas over the body. Right-click offers
+Copy Selection + Copy Message. Suite 1564/0/7 with a new dock-selection test. Open check
+for the owner's live acceptance: the dock's custom wheel/tail behavior under the canvas
+overlay (structurally the same as the transcript panel, not live-verified).
 
 ## 6. Risks
 
