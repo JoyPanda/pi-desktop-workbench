@@ -41,6 +41,7 @@ use super::footer::{
     working_activity_label,
 };
 use super::helpers::{glyph, snippet, toggle_index};
+use super::nav::{NAVIGATION_RAIL_MIN_MAIN_WIDTH, render_navigation_rail};
 use super::prose::{TableBreakout, render_prose, table_breakout_for, ui_font};
 use super::selection::{
     SelectableText,
@@ -54,7 +55,6 @@ use super::selection::{
 };
 use super::state::{CONTENT_MAX_WIDTH, COPY_FEEDBACK, RowPaint, TranscriptView};
 use super::thinking::{render_thinking_body, step_thinking_duration, thinking_is_live};
-use super::{NAVIGATION_RAIL_MIN_MAIN_WIDTH, render_navigation_rail};
 use super::tool_card::{render_activity_group};
 
 /// Attachment tiles and file chips stay compact. The typed prompt itself
