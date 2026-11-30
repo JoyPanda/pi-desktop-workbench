@@ -1562,6 +1562,17 @@ pub mod conversation {
     pub fn file_badge_size(theme: &Theme) -> Pixels {
         theme.ui_px(28.)
     }
+
+    /// A prompt's attached image: a square cover-cropped tile above the text.
+    pub fn attachment_tile_size(theme: &Theme) -> Pixels {
+        theme.ui_px(112.)
+    }
+
+    /// How far a sent prompt's file path may run before it clips (the chip
+    /// keeps its height and the full path stays selectable).
+    pub fn file_chip_text_width(theme: &Theme) -> Pixels {
+        theme.ui_px(360.)
+    }
 }
 
 // ── Scrollbars (`ui/src/components/scrollbar.rs`) ───────────────────────
