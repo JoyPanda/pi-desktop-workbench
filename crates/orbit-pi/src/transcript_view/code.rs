@@ -28,7 +28,7 @@ use crate::theme::tokens::{
     conversation::{self, Role},
 };
 
-use super::helpers::{glyph};
+use super::helpers::glyph;
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{COPY_FEEDBACK, CopiedSections, ExpandedBlocks, block_key};
 

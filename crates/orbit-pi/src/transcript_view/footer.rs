@@ -44,7 +44,7 @@ use crate::transcript::{ChatMessage, Step, ToolCall};
 
 use super::helpers::{glyph, snippet, toggle_index};
 use super::state::{ForkOpener, ReviewOpener};
-use super::tool_card::{activity_action_label};
+use super::tool_card::activity_action_label;
 
 /// Message-footer action button size; the footer row, its timestamp, and
 /// its usage metric share the button's height.

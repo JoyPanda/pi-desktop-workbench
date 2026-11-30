@@ -46,8 +46,8 @@ use crate::theme::tokens::{
     conversation::{self, BlockGap, Role, TextRole},
 };
 
-use super::code::{render_code_block};
-use super::helpers::{glyph};
+use super::code::render_code_block;
+use super::helpers::glyph;
 use super::selection::{SelectableText, highlight_runs, selection_color, text_scope};
 use super::state::{CONTENT_MAX_WIDTH, CopiedSections, ExpandedBlocks, subagent_message_ix};
 
