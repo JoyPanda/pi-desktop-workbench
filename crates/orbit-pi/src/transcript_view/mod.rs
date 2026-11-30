@@ -26,7 +26,6 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
-use unicode_segmentation::UnicodeSegmentation;
 use serde_json::Value;
 use orbit_rpc::MessageUsage;
 use gpui::{
@@ -121,9 +120,11 @@ use gpui::{MouseButton, Window};
 
 mod state;
 mod selection;
+mod helpers;
 
 pub(crate) use state::*;
 pub(crate) use selection::*;
+pub(crate) use helpers::*;
 
 /// Attachment tiles and file chips stay compact. The typed prompt itself
 /// spans the reading column (see `render_user_bubble`).
@@ -942,18 +943,6 @@ fn render_rail_hint(
         })
 }
 
-/// Whitespace-normalized grapheme snippet
-/// (the presentation navigation previews use).
-fn snippet(text: &str, max_graphemes: usize) -> String {
-    let normalized = crate::app::helpers::one_line(text);
-    let mut graphemes = normalized.graphemes(true);
-    let head: String = graphemes.by_ref().take(max_graphemes).collect();
-    if graphemes.next().is_some() {
-        format!("{head}…")
-    } else {
-        head
-    }
-}
 
 fn render_row(paint: RowPaint, cx: &gpui::App) -> AnyElement {
     let messages = paint.messages.borrow();
@@ -3918,15 +3907,6 @@ fn display_value_capped(value: &Value, cap: usize) -> String {
     cap_chars(&text, cap)
 }
 
-fn cap_chars(text: &str, max: usize) -> String {
-    if text.chars().count() > max {
-        let mut out: String = text.chars().take(max).collect();
-        out.push('…');
-        out
-    } else {
-        text.to_string()
-    }
-}
 
 /// The quiet timestamp chip in a message/run footer.
 fn footer_time_stamp(text: String, theme: Theme) -> AnyElement {
@@ -4245,11 +4225,6 @@ fn format_time(millis: i64) -> Option<String> {
         .map(|dt| dt.with_timezone(&chrono::Local).format("%H:%M").to_string())
 }
 
-fn glyph(path: &'static str, size: impl Into<Pixels>, color: Hsla) -> impl IntoElement {
-    // The shared icon carries the button hover ink-lift, so every control in
-    // the transcript that opts into `BUTTON_GROUP` brightens its glyph.
-    crate::app::icon(path, size, color)
-}
 
 fn fold_label(elapsed: Option<Duration>) -> String {
     match elapsed {
@@ -6820,12 +6795,6 @@ pub(crate) fn render_changed_files(
     card
 }
 
-fn toggle_index(set: &Rc<RefCell<HashSet<usize>>>, ix: usize) {
-    let mut set = set.borrow_mut();
-    if !set.remove(&ix) {
-        set.insert(ix);
-    }
-}
 
 /// The leading glyph for a tool card — a HugeIcons stroke-rounded SVG from
 /// `assets/icons/tools/`. Tools are grouped by the kind of work so a turn
