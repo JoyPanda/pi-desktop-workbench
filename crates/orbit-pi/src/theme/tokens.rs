@@ -1656,6 +1656,16 @@ pub mod scrollbar {
     pub const AUTOHIDE_DELAY: Duration = Duration::from_millis(1000);
     pub const HIDE_DURATION: Duration = Duration::from_millis(400);
     pub const SHOW_DURATION: Duration = Duration::from_millis(50);
+
+    // App-authored: the overlay thumbs the app paints itself (transcript,
+    // subagent dock, composer, terminal) share one set of metrics. Hit strips
+    // span `THUMB_WIDTH + THUMB_INSET` so every painted pixel is grabbable.
+    /// Painted thumb width.
+    pub const THUMB_WIDTH: Pixels = px(8.);
+    /// Gap between the thumb and the viewport's right edge.
+    pub const THUMB_INSET: Pixels = px(2.);
+    /// Thumb color is `theme.text_muted` at this opacity.
+    pub const THUMB_OPACITY: f32 = 0.45;
 }
 
 #[cfg(test)]

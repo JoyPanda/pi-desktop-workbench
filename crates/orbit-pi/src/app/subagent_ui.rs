@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::helpers::{icon, icon_button_frame, TipExt, BUTTON_GROUP, PRESS_DIM};
 use super::OrbitApp;
 use crate::subagent_status::{ListRow, MessageKind, TranscriptMessage};
-use crate::theme::tokens::{panel, ButtonSize, DynamicSpacing, TextSize};
+use crate::theme::tokens::{panel, scrollbar, ButtonSize, DynamicSpacing, TextSize};
 use crate::theme::{self, Theme};
 use crate::transcript_view::{
     self,
@@ -349,7 +349,7 @@ impl OrbitApp {
                 .child(column)
                 .child(overlay_thumb(
                     &self.subagent_list_scroll,
-                    theme.text_muted.opacity(0.45),
+                    theme.text_muted.opacity(scrollbar::THUMB_OPACITY),
                 ))
                 .into_any_element(),
         )
@@ -686,7 +686,10 @@ impl OrbitApp {
             shell = shell.child(dock_selection_layer(selection));
         }
         shell = shell
-            .child(overlay_thumb(handle, theme.text_muted.opacity(0.45)))
+            .child(overlay_thumb(
+                handle,
+                theme.text_muted.opacity(scrollbar::THUMB_OPACITY),
+            ))
             .child(self.subagent_thumb_hit(id, handle));
         if let Some(selection) = selection {
             if let Some(menu) = selection.state.borrow().menu.clone() {
@@ -713,10 +716,11 @@ impl OrbitApp {
         cx.notify();
     }
 
-    /// A press on the thumb starts a drag. The strip sits in the body's right
-    /// padding so it does not cover the text, and wheels fall through to the
-    /// body's listener. A listener here would run before the body's built-in
-    /// scroll and apply the same wheel a second time.
+    /// A press on the thumb starts a drag. The strip spans the thumb plus its
+    /// inset, which is the body's right padding at every density, so it never
+    /// covers the text. Wheels fall through to the body's listener. A listener
+    /// here would run before the body's built-in scroll and apply the same
+    /// wheel a second time.
     fn subagent_thumb_hit(&self, id: &str, handle: &ScrollHandle) -> AnyElement {
         let handle = handle.clone();
         let leaf_id = id.to_string();
@@ -726,7 +730,7 @@ impl OrbitApp {
             .top_0()
             .bottom_0()
             .right_0()
-            .w(px(8.))
+            .w(scrollbar::THUMB_WIDTH + scrollbar::THUMB_INSET)
             .on_drag(
                 SubagentThumbDrag {
                     leaf_id,
@@ -1053,15 +1057,18 @@ fn follow_after(handle: &ScrollHandle, event: &ScrollWheelEvent, line: Pixels) -
     }
 }
 
-/// Where a 3px overlay thumb sits in a viewport. `offset_y` is GPUI's scroll
+/// Where the overlay thumb sits in a viewport. `offset_y` is GPUI's scroll
 /// offset: 0 at the top, negative toward the bottom. `None` when the content
 /// fits or the viewport is shorter than the minimum thumb.
 fn thumb_rect(viewport: f32, max_scroll: f32, offset_y: f32) -> Option<(f32, f32)> {
-    if max_scroll <= 1. || viewport <= 12. {
+    let min_thumb = f32::from(scrollbar::MIN_THUMB_LENGTH);
+    if max_scroll <= 1. || viewport <= min_thumb {
         return None;
     }
     let content = viewport + max_scroll;
-    let height = ((viewport * viewport) / content).max(12.).min(viewport);
+    let height = ((viewport * viewport) / content)
+        .max(min_thumb)
+        .min(viewport);
     let travel = (viewport - height).max(0.);
     let scrolled = (-offset_y).clamp(0., max_scroll);
     let top = scrolled / max_scroll * travel;
@@ -1110,10 +1117,12 @@ fn overlay_thumb(handle: &ScrollHandle, color: gpui::Hsla) -> AnyElement {
             window.paint_quad(fill(
                 Bounds::new(
                     point(
-                        bounds.origin.x + bounds.size.width - px(4.),
+                        bounds.origin.x + bounds.size.width
+                            - scrollbar::THUMB_WIDTH
+                            - scrollbar::THUMB_INSET,
                         bounds.origin.y + px(top),
                     ),
-                    size(px(3.), px(height)),
+                    size(scrollbar::THUMB_WIDTH, px(height)),
                 ),
                 Background::from(color),
             ));
@@ -1141,7 +1150,7 @@ mod tests {
     };
     use crate::subagent_status::{MessageKind, TranscriptMessage};
     use crate::theme;
-    use crate::theme::tokens::DynamicSpacing;
+    use crate::theme::tokens::{scrollbar, DynamicSpacing};
     use crate::transcript_view::{TextSelection, TextSelectionState};
     use gpui::{Context, MouseButton, Render, Window, div, point, prelude::*, px, size};
 
@@ -1166,6 +1175,15 @@ mod tests {
         assert!(thumb_rect(160., 0., 0.).is_none());
         assert!(thumb_rect(10., 40., 0.).is_none());
         assert!(thumb_rect(160., 80., 0.).is_some());
+        // The gate is the shared minimum thumb length.
+        assert!(thumb_rect(25., 40., 0.).is_none());
+        assert!(thumb_rect(26., 40., 0.).is_some());
+    }
+
+    #[test]
+    fn a_long_list_keeps_a_thumb_the_reader_can_grab() {
+        let (_, height) = thumb_rect(200., 10_000., 0.).unwrap();
+        assert!((height - f32::from(scrollbar::MIN_THUMB_LENGTH)).abs() < 0.01);
     }
 
     #[test]

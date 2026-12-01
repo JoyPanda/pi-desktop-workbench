@@ -20,6 +20,7 @@ use gpui::{
     SharedString, Style, Task, TextAlign, TextRun, UTF16Selection, Window, WrappedLine,
 };
 
+use crate::theme::tokens::scrollbar;
 use crate::{
     highlight::{self, Lang},
     mentions::{detect_trigger, tokenize_mentions, MentionKind, SharedAutocomplete, Trigger},
@@ -1547,7 +1548,7 @@ fn line_range_at(text: &str, offset: usize) -> Range<usize> {
 }
 
 /// Overlay scrollbar thumb height. `Ord::clamp` panics when min > max, so
-/// the 24px minimum is lowered when the track itself is shorter — a
+/// the minimum thumb is lowered when the track itself is shorter — a
 /// one-line form field is typically ~18px and used to abort if a wrapped
 /// session name overflowed it.
 fn scrollbar_thumb_height(track: Pixels, visible_rows: usize, total_rows: usize) -> Pixels {
@@ -1555,7 +1556,7 @@ fn scrollbar_thumb_height(track: Pixels, visible_rows: usize, total_rows: usize)
         return px(0.);
     }
     let ratio = (visible_rows as f32 / total_rows as f32).clamp(0.0, 1.0);
-    let min_thumb = px(24.).min(track);
+    let min_thumb = scrollbar::MIN_THUMB_LENGTH.min(track);
     (track * ratio).clamp(min_thumb, track)
 }
 
@@ -2022,26 +2023,27 @@ impl Element for TextElement {
         // Overlay scrollbar: a thin thumb at the right edge, sized to the
         // visible share of the text and positioned by the scroll offset. Only
         // painted while the content overflows `max_lines` *and* the track is
-        // tall enough — a one-line form field is shorter than the 24px
-        // minimum thumb, and `Ord::clamp(24, track)` panics when min > max.
+        // tall enough — a one-line form field is shorter than the minimum
+        // thumb, and `Ord::clamp(min, track)` panics when min > max.
         let track = bounds.size.height;
-        let scrollbar = (max_scroll > px(0.) && track >= px(24.)).then(|| {
-            let thumb_height = scrollbar_thumb_height(track, visible_rows, total_rows);
-            let travel = track - thumb_height;
-            let thumb_top = (scroll_offset / max_scroll) * travel;
-            let width = px(4.);
-            let inset = px(2.);
-            fill(
-                Bounds::new(
-                    point(
-                        bounds.origin.x + bounds.size.width - width - inset,
-                        bounds.origin.y + thumb_top,
+        let scrollbar_thumb =
+            (max_scroll > px(0.) && track >= scrollbar::MIN_THUMB_LENGTH).then(|| {
+                let thumb_height = scrollbar_thumb_height(track, visible_rows, total_rows);
+                let travel = track - thumb_height;
+                let thumb_top = (scroll_offset / max_scroll) * travel;
+                let width = scrollbar::THUMB_WIDTH;
+                let inset = scrollbar::THUMB_INSET;
+                fill(
+                    Bounds::new(
+                        point(
+                            bounds.origin.x + bounds.size.width - width - inset,
+                            bounds.origin.y + thumb_top,
+                        ),
+                        size(width, thumb_height),
                     ),
-                    size(width, thumb_height),
-                ),
-                theme.text_muted.opacity(0.45),
-            )
-        });
+                    theme.text_muted.opacity(scrollbar::THUMB_OPACITY),
+                )
+            });
 
         // Gutter numbers: shape only the visible slice. Wrapping is off for
         // the Explorer editor, so a logical line is exactly one row and the
@@ -2100,7 +2102,7 @@ impl Element for TextElement {
             scroll_x,
             selection,
             caret,
-            scrollbar,
+            scrollbar: scrollbar_thumb,
             numbers: number_lines,
             number_first,
             gutter: gutter_width,
@@ -2252,7 +2254,7 @@ impl Render for ComposerInput {
 mod tests {
     use super::{
         horizontal_scroll, line_at_offset, line_range_at, mention_runs, resolve_placeholder,
-        scrollbar_thumb_height, word_range_at, PromptHistory,
+        scrollbar, scrollbar_thumb_height, word_range_at, PromptHistory,
     };
     use gpui::{px, SharedString, TextRun};
 
@@ -2481,14 +2483,17 @@ mod tests {
         assert_eq!(line_range_at(text, text.len()), 8..13);
     }
 
-    /// A one-line form field is shorter than the 24px thumb minimum.
-    /// `Ord::clamp(24, track)` panics when min > max — the crash opening
+    /// A one-line form field is shorter than the minimum thumb.
+    /// `Ord::clamp(min, track)` panics when min > max — the crash opening
     /// the session-details rename field with a wrapped title.
     #[test]
     fn scrollbar_thumb_fits_a_short_track() {
         assert_eq!(scrollbar_thumb_height(px(18.), 1, 8), px(18.));
         assert_eq!(scrollbar_thumb_height(px(0.), 1, 8), px(0.));
-        assert_eq!(scrollbar_thumb_height(px(100.), 1, 8), px(24.));
+        assert_eq!(
+            scrollbar_thumb_height(px(100.), 1, 8),
+            scrollbar::MIN_THUMB_LENGTH
+        );
         assert_eq!(scrollbar_thumb_height(px(100.), 8, 8), px(100.));
     }
 

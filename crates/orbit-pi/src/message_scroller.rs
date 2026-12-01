@@ -29,9 +29,6 @@ use crate::app::{button_frame, icon_button_frame, TipExt, BUTTON_GROUP};
 use crate::theme::tokens::{scrollbar, ButtonSize, StyledExt};
 use crate::theme::Theme;
 
-/// Painted thumb width. The hit strip is wider so a drag can start on its edge.
-const SCROLLBAR_THUMB_WIDTH: f32 = 4.;
-const SCROLLBAR_HIT_WIDTH: f32 = 10.;
 /// Positions within this many pixels of an edge count as already there.
 const SCROLLBAR_EDGE: f32 = 0.5;
 /// Extra pixels above and below the thumb that still start a drag.
@@ -395,7 +392,8 @@ impl MessageScrollerState {
     fn pointer_on_thumb(&self, x: f32, y: f32) -> bool {
         let viewport = self.list.viewport_bounds();
         let right = f32::from(viewport.right());
-        if x < right - SCROLLBAR_HIT_WIDTH || x > right + 1. {
+        if x < right - f32::from(scrollbar::THUMB_WIDTH + scrollbar::THUMB_INSET) || x > right + 1.
+        {
             return false;
         }
         let (scrolled, max) = self.scrolled_px();
@@ -451,10 +449,10 @@ impl MessageScrollerState {
         let viewport = self.list.viewport_bounds();
         let (scrolled, max) = self.scrolled_px();
         let (top, height) = scrollbar_thumb(f32::from(viewport.size.height), max, scrolled)?;
-        let width = px(SCROLLBAR_THUMB_WIDTH);
+        let width = scrollbar::THUMB_WIDTH;
         Some(Bounds::new(
             point(
-                viewport.right() - width - px(2.),
+                viewport.right() - width - scrollbar::THUMB_INSET,
                 viewport.origin.y + px(top),
             ),
             size(width, px(height)),
@@ -633,7 +631,7 @@ fn render_jump_button(state: MessageScrollerState, theme: Theme) -> impl IntoEle
 /// without swallowing the list's wheel events.
 pub fn render_scrollbar(state: MessageScrollerState, theme: Theme) -> impl IntoElement {
     let scrollable = state.is_scrollable();
-    let color = theme.text_muted.opacity(0.45);
+    let color = theme.text_muted.opacity(scrollbar::THUMB_OPACITY);
     let hit = state.clone();
     div()
         .absolute()
@@ -655,7 +653,7 @@ pub fn render_scrollbar(state: MessageScrollerState, theme: Theme) -> impl IntoE
                     .top_0()
                     .right_0()
                     .bottom_0()
-                    .w(px(SCROLLBAR_HIT_WIDTH))
+                    .w(scrollbar::THUMB_WIDTH + scrollbar::THUMB_INSET)
                     .block_mouse_except_scroll()
                     .on_mouse_down(MouseButton::Left, move |event, window, _| {
                         if hit.begin_scrollbar_drag(

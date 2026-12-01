@@ -58,7 +58,9 @@ use crate::app::{
     BUTTON_GROUP,
 };
 use crate::theme::tokens::RaisedExt;
-use crate::theme::tokens::{button, panel, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize};
+use crate::theme::tokens::{
+    button, panel, scrollbar, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize,
+};
 use crate::theme::{self, Theme};
 
 /// Emulator grid bounds, clamped so a collapsing panel never asks the PTY for
@@ -1402,7 +1404,7 @@ impl TerminalView {
         let cell_width = self.cell_width;
         let cell_height = self.cell_height;
         let blinking = self.cursor_on;
-        let scroll_thumb = theme.text_muted.opacity(0.45);
+        let scroll_thumb = theme.text_muted.opacity(scrollbar::THUMB_OPACITY);
 
         canvas(
             move |bounds, window, _| {
@@ -1539,11 +1541,20 @@ impl TerminalView {
                 // Scrollback thumb, hugging the right edge of the grid. The
                 // track is the full height; the thumb is the visible slice.
                 if let Some(scroll) = state.scroll {
-                    let x = bounds.origin.x + bounds.size.width - px(4.);
-                    let top = bounds.origin.y + bounds.size.height * scroll.top;
-                    let height = (bounds.size.height * scroll.visible).max(px(12.));
+                    let x = bounds.origin.x + bounds.size.width
+                        - scrollbar::THUMB_WIDTH
+                        - scrollbar::THUMB_INSET;
+                    // The minimum thumb never outgrows a short grid, and the
+                    // thumb stays flush inside the track at the bottom.
+                    let height = (bounds.size.height * scroll.visible)
+                        .max(scrollbar::MIN_THUMB_LENGTH)
+                        .min(bounds.size.height);
+                    let top = (bounds.size.height * scroll.top).min(bounds.size.height - height);
                     window.paint_quad(fill(
-                        Bounds::new(point(x, top), size(px(3.), height)),
+                        Bounds::new(
+                            point(x, bounds.origin.y + top),
+                            size(scrollbar::THUMB_WIDTH, height),
+                        ),
                         Background::from(state.scroll_thumb),
                     ));
                 }
