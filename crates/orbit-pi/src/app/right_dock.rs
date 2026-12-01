@@ -19,7 +19,9 @@ use super::*;
 
 use crate::commands::{self, CommandId};
 use crate::subagent_status::ListRow;
-use crate::theme::tokens::{button, popover, weight, ButtonSize, DynamicSpacing, IconSize, TextSize};
+use crate::theme::tokens::{
+    button, popover, weight, ButtonSize, DynamicSpacing, IconSize, TextSize, BORDER_WIDTH,
+};
 
 /// Tab strip height; the same row rhythm as the bottom terminal's header.
 const TAB_BAR_H: f32 = 40.;
@@ -634,10 +636,13 @@ impl OrbitApp {
     /// to the main column, and the drag handle that resizes all tabs together.
     pub(super) fn render_right_dock(&self, theme: Theme, cx: &Context<Self>) -> AnyElement {
         let width = self.sidepane.read(cx).width();
+        // The column's left hairline is part of `width`, so the body's content
+        // box — what the rows measure against — is one border narrower.
+        let content_width = width - BORDER_WIDTH;
         let body = match self.right_dock.active() {
             Some(DockTab::Changes) => self.sidepane.clone().into_any_element(),
             Some(DockTab::Files) => self.project_panel.clone().into_any_element(),
-            Some(DockTab::Subagent(_)) => self.subagent_pane(cx),
+            Some(DockTab::Subagent(_)) => self.subagent_pane(content_width, cx),
             None => div().into_any_element(),
         };
         div()

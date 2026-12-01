@@ -56,6 +56,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The subagent dock reads at the transcript's scale.** The dock no longer
+  carries its own 12/18 type scale, so its markdown, headings, code and inline
+  text use the same conversation roles as the transcript: 14/24 prose, graded
+  headings, 13/20 code. Its chrome follows the same table — agent names and the
+  pane title on the semibold body step, labels and state marks on the aside
+  step — and rows take the transcript's rhythm, with the final-answer rule on
+  the transcript's hairline. Tables
+  fit the dock's own width, so a wide table scrolls inside the pane instead of
+  widening it. The scroll anchor estimate derives from the same scale, so it no
+  longer drifts when type sizes change.
+
 - **Tool cards read as one family.** A tool call's header now draws its status
   through the shared lifecycle vocabulary — a spinner, check or cross in a fixed
   slot beside the tool's own glyph, the verb, and a status badge — instead of a

@@ -410,7 +410,7 @@ impl Render for OrbitApp {
         // (same rule as the sessions sidebar). Fold the panels' open state into
         // its tab list first, so everything below sees one consistent answer.
         self.sync_dock(cx);
-        self.place_subagent_scroll();
+        self.place_subagent_scroll(&theme);
         let dock_visible = self.dock_visible();
         let pane_visible = self.changes_docked(cx);
         // Feature pages (Files / Git / Usage / Worktrees) own the main column, so a

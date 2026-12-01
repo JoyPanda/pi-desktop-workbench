@@ -37,7 +37,7 @@ use crate::markdown::{
     unclosed_block_start,
 };
 use crate::message_scroller::MessageScrollerState;
-use crate::theme::{self, Theme, TypeScale};
+use crate::theme::{self, Theme};
 use crate::theme::tokens::{
     BORDER_WIDTH,
     DynamicSpacing,
@@ -367,12 +367,13 @@ pub(crate) struct TableBreakout {
     pub(crate) column_width: Pixels,
 }
 
-/// Column width for the transcript: the pane minus the row's horizontal
-/// padding, capped at the reading measure. The rail sits in the margin
-/// outside this column, so a table aligned with the prose covers no more of
-/// the rail than the prose already does.
-pub(crate) fn table_breakout_for(main_width: Pixels) -> TableBreakout {
-    let available_width = (main_width - px(40.)).max(px(0.));
+/// Column width for a row's prose: the row minus the horizontal padding its
+/// caller puts around the measure, capped at the reading measure. In the
+/// transcript the rail sits in the margin outside this column, so a table
+/// aligned with the prose covers no more of the rail than the prose already
+/// does; the dock uses the same measure so its tables stay inside the pane.
+pub(crate) fn table_breakout_for(main_width: Pixels, theme: &Theme) -> TableBreakout {
+    let available_width = (main_width - DynamicSpacing::Base20.px(theme) * 2.).max(px(0.));
     let column_width = available_width.min(px(CONTENT_MAX_WIDTH));
     TableBreakout { column_width }
 }
@@ -571,31 +572,18 @@ pub(crate) fn render_markdown_document(text: &str, theme: Theme) -> impl IntoEle
 /// Markdown for one subagent message. Code folds use [`crate::subagent_status::FOLD_SALT`]
 /// so the pane can turn a click back into a content hash. The dummy scroller
 /// has no rows: a fold click must not move the main transcript.
+///
+/// The dock reads at the transcript's own scale — no `TypeScale` override. It
+/// passes a breakout fitted to the dock's width instead, so a table scrolls
+/// inside the pane rather than widening the scrollport.
 pub(crate) fn render_subagent_markdown(
     text: &str,
     message_ix: usize,
-    mut theme: Theme,
+    theme: Theme,
     expanded: ExpandedBlocks,
     copied: CopiedSections,
+    table_breakout: Option<TableBreakout>,
 ) -> impl IntoElement + use<> {
-    // The pane reads at the tool-name size (12px). Headings stay semibold
-    // at that size; the main transcript keeps its own scale.
-    theme.type_scale = TypeScale {
-        body: 12.,
-        body_line: 18.,
-        h1: 12.,
-        h1_line: 18.,
-        h2: 12.,
-        h2_line: 18.,
-        h3: 12.,
-        h3_line: 18.,
-        h4: 12.,
-        h4_line: 18.,
-        code: 12.,
-        code_line: 18.,
-        aside: 12.,
-        aside_line: 18.,
-    };
     render_prose(
         text,
         subagent_message_ix(message_ix),
@@ -607,7 +595,7 @@ pub(crate) fn render_subagent_markdown(
         true,
         true,
         MessageScrollerState::new(0),
-        None,
+        table_breakout,
         0,
     )
 }

@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::helpers::{icon, icon_button_frame, TipExt, BUTTON_GROUP, PRESS_DIM};
 use super::OrbitApp;
 use crate::subagent_status::{ListRow, MessageKind, TranscriptMessage};
-use crate::theme::tokens::{panel, scrollbar, ButtonSize, DynamicSpacing, TextSize};
+use crate::theme::tokens::{conversation, panel, scrollbar, ButtonSize, DynamicSpacing};
 use crate::theme::{self, Theme};
 use crate::transcript_view::{
     self,
@@ -20,6 +20,7 @@ use crate::transcript_view::{
     DOCK_MENU_IDS,
     ExpandedBlocks,
     MessageText,
+    TableBreakout,
     TextScope,
     TextScopeGuard,
     TextSelection,
@@ -29,7 +30,7 @@ use crate::transcript_view::{
 };
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, AnyElement, Background, Bounds, ClickEvent,
-    ClipboardItem, Context, ElementId, FontWeight, HitboxBehavior, IntoElement, Pixels, Render,
+    ClipboardItem, Context, ElementId, HitboxBehavior, IntoElement, Pixels, Render,
     ScrollHandle, ScrollWheelEvent, Window,
 };
 use orbit_rpc::CommandBody;
@@ -37,10 +38,16 @@ use orbit_rpc::CommandBody;
 const LIST_MAX_H: f32 = 160.;
 const ROW_H: f32 = 28.;
 const GROUP_H: f32 = 22.;
+
 /// Estimated message stride used to turn a scroll offset back into "how many
 /// messages sit below the anchor". Inspect replaces the window, so the anchor
 /// is a count, not a pixel locked to text that is about to be swapped out.
-const MESSAGE_ROW: f32 = 22.;
+/// Derived from the painted minimum — a prose line plus the row gutter — so it
+/// follows the shared scale and rhythm instead of a hand-picked number. Real
+/// rows are taller when they wrap or carry a card; this stays an estimate.
+fn message_stride(theme: &Theme) -> Pixels {
+    conversation::Role::Prose.of(theme).line_height + DynamicSpacing::Base08.px(theme) * 2.
+}
 
 /// Painted fold keys for one leaf. Content hashes live on the board.
 pub(super) struct SubagentFoldUi {
@@ -148,7 +155,7 @@ impl OrbitApp {
     /// message list can still scroll its final answer, and a wheel there
     /// can only record `from_bottom == 0`, so that case pins on a new
     /// inspect and not on every frame.
-    pub(super) fn place_subagent_scroll(&mut self) {
+    pub(super) fn place_subagent_scroll(&mut self, theme: &Theme) {
         self.sync_subagent_folds();
         self.sync_subagent_selection();
         let epoch = self.subagents.scroll_epoch();
@@ -169,7 +176,8 @@ impl OrbitApp {
                     handle.scroll_to_bottom();
                 } else if epoch_changed {
                     let index = count.saturating_sub(anchor.from_bottom.min(count));
-                    handle.set_offset(point(px(0.), px(-(index as f32 * MESSAGE_ROW))));
+                    let stride = f32::from(message_stride(theme));
+                    handle.set_offset(point(px(0.), px(-(index as f32 * stride))));
                 }
             }
         }
@@ -365,10 +373,9 @@ impl OrbitApp {
                 .flex()
                 .items_end()
                 .child(
-                    div()
+                    dock_role(conversation::Role::Aside, &theme)
                         .min_w_0()
                         .truncate()
-                        .text_size(TextSize::XSmall.px(&theme))
                         .text_color(theme.text_muted)
                         .child(label),
                 )
@@ -381,9 +388,8 @@ impl OrbitApp {
                 .flex()
                 .items_center()
                 .child(
-                    div()
+                    dock_role(conversation::Role::Aside, &theme)
                         .truncate()
-                        .text_size(TextSize::XSmall.px(&theme))
                         .text_color(theme.text_muted)
                         .child(tr!("subagent.omitted", count = count)),
                 )
@@ -419,29 +425,25 @@ impl OrbitApp {
                         this.open_subagent(&row_id, cx);
                     }))
                     .child(
-                        div()
+                        dock_role(conversation::Role::BodyStrong, &theme)
                             .flex_none()
                             .max_w(px(180.))
                             .min_w_0()
                             .truncate()
-                            .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.text_primary)
                             .child(label),
                     )
                     .child(
-                        div()
+                        dock_role(conversation::Role::Aside, &theme)
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(TextSize::Small.px(&theme))
                             .text_color(theme.text_muted)
                             .child(preview),
                     )
                     .children(mark.map(|key| {
-                        div()
+                        dock_role(conversation::Role::Aside, &theme)
                             .flex_none()
-                            .text_size(TextSize::XSmall.px(&theme))
                             .text_color(if key == "subagent.failed" {
                                 theme.error
                             } else {
@@ -454,7 +456,7 @@ impl OrbitApp {
         }
     }
 
-    pub(super) fn subagent_pane(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn subagent_pane(&self, dock_width: Pixels, cx: &Context<Self>) -> AnyElement {
         let theme = *theme::get(cx);
         let leaf = self.subagents.viewed();
         let id = leaf.map(|leaf| leaf.id.clone()).unwrap_or_default();
@@ -503,7 +505,7 @@ impl OrbitApp {
                         theme,
                         cx,
                     ))
-                    .child(self.subagent_body(&id, &handle, theme, cx)),
+                    .child(self.subagent_body(&id, &handle, dock_width, theme, cx)),
             )
             .into_any_element()
     }
@@ -529,19 +531,16 @@ impl OrbitApp {
             .border_b_1()
             .border_color(theme.border)
             .child(
-                div()
+                dock_role(conversation::Role::BodyStrong, &theme)
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.text_primary)
                     .child(label.to_string()),
             )
             .children(mark.map(|key| {
-                div()
+                dock_role(conversation::Role::Aside, &theme)
                     .flex_none()
-                    .text_size(TextSize::XSmall.px(&theme))
                     .text_color(if key == "subagent.failed" {
                         theme.error
                     } else {
@@ -550,11 +549,10 @@ impl OrbitApp {
                     .child(tr!(key))
             }))
             .children(stale.then(|| {
-                div()
+                dock_role(conversation::Role::Aside, &theme)
                     .flex_none()
                     .max_w(px(120.))
                     .truncate()
-                    .text_size(TextSize::XSmall.px(&theme))
                     .text_color(theme.text_muted)
                     .child(
                         error_code
@@ -599,6 +597,7 @@ impl OrbitApp {
         &self,
         id: &str,
         handle: &ScrollHandle,
+        dock_width: Pixels,
         theme: Theme,
         cx: &Context<Self>,
     ) -> AnyElement {
@@ -624,8 +623,7 @@ impl OrbitApp {
                 .items_center()
                 .justify_center()
                 .child(
-                    div()
-                        .text_size(TextSize::Small.px(&theme))
+                    dock_role(conversation::Role::Aside, &theme)
                         .text_color(theme.text_muted)
                         .text_center()
                         .child(tr!("subagent.unavailable")),
@@ -659,8 +657,6 @@ impl OrbitApp {
             })
             .flex()
             .flex_col()
-            .gap(DynamicSpacing::Base08.px(&theme))
-            .p(DynamicSpacing::Base12.px(&theme))
             .child(transcript_view::wheel_before_probe(handle, &wheel_before))
             .children(dock_message_rows(
                 messages,
@@ -670,6 +666,7 @@ impl OrbitApp {
                 expanded,
                 copied,
                 selection,
+                transcript_view::table_breakout_for(dock_width, &theme),
             ));
         let mut shell = div()
             .relative()
@@ -716,9 +713,9 @@ impl OrbitApp {
         cx.notify();
     }
 
-    /// A press on the thumb starts a drag. The strip spans the thumb plus its
-    /// inset, which is the body's right padding at every density, so it never
-    /// covers the text. Wheels fall through to the body's listener. A listener
+    /// A press on the thumb starts a drag. The strip is narrower than the
+    /// body's right padding at every density, so it never covers the text.
+    /// Wheels fall through to the body's listener. A listener
     /// here would run before the body's built-in scroll and apply the same
     /// wheel a second time.
     fn subagent_thumb_hit(&self, id: &str, handle: &ScrollHandle) -> AnyElement {
@@ -787,14 +784,14 @@ impl OrbitApp {
         if next != handle.offset().y {
             handle.set_offset(point(handle.offset().x, next));
         }
-        self.note_subagent_offset(leaf_id, next, px(max));
+        self.note_subagent_offset(leaf_id, next, px(max), *theme::get(cx));
         cx.notify();
     }
 
     /// Stick to the newest line at the bottom. Anywhere above that, remember
     /// how many messages sit below the reader so a later inspect does not
     /// pull them back.
-    fn note_subagent_offset(&mut self, id: &str, offset_y: Pixels, max: Pixels) {
+    fn note_subagent_offset(&mut self, id: &str, offset_y: Pixels, max: Pixels, theme: Theme) {
         let at_bottom = max <= px(1.) || offset_y <= -max + px(1.);
         if at_bottom {
             self.subagents.note_follow(id, true, 0);
@@ -802,7 +799,8 @@ impl OrbitApp {
             return;
         }
         let count = self.subagents.messages(id).len();
-        let from_top = ((-f32::from(offset_y)) / MESSAGE_ROW).round().max(0.) as usize;
+        let stride = f32::from(message_stride(&theme));
+        let from_top = ((-f32::from(offset_y)) / stride).round().max(0.) as usize;
         let from_bottom = count.saturating_sub(from_top.min(count));
         self.subagents.note_follow(id, false, from_bottom);
         let at_top = offset_y >= px(-1.);
@@ -859,7 +857,8 @@ impl OrbitApp {
             self.subagents.set_at_top(&id, false);
         } else if delta_y > px(0.) || !was_following {
             let count = self.subagents.messages(&id).len();
-            let from_top = ((-f32::from(clamped)) / MESSAGE_ROW).round().max(0.) as usize;
+            let stride = f32::from(message_stride(theme::get(cx)));
+            let from_top = ((-f32::from(clamped)) / stride).round().max(0.) as usize;
             let from_bottom = count.saturating_sub(from_top.min(count));
             self.subagents.note_follow(&id, false, from_bottom);
             let at_top = clamped >= px(-1.);
@@ -873,6 +872,12 @@ impl OrbitApp {
         }
         cx.notify();
     }
+}
+
+/// A dock text leaf carrying one conversation role — size, line height and
+/// weight all read from the shared table, so the pane never picks its own.
+fn dock_role(role: conversation::Role, theme: &Theme) -> gpui::Div {
+    role.of(theme).apply(div())
 }
 
 fn end_mark(state: &str) -> Option<&'static str> {
@@ -909,6 +914,7 @@ fn subagent_code_sites(
 /// text leaves register with the dock's selection state and a drag can run
 /// from prose into a tool card. The scroll shell, the wheel and the thumb stay
 /// with the pane (D4).
+#[allow(clippy::too_many_arguments)]
 fn dock_message_rows(
     messages: &[TranscriptMessage],
     final_output: Option<&str>,
@@ -917,16 +923,16 @@ fn dock_message_rows(
     expanded: ExpandedBlocks,
     copied: CopiedSections,
     selection: Option<&SubagentSelectionUi>,
+    table_breakout: TableBreakout,
 ) -> Vec<AnyElement> {
     if let Some(selection) = selection {
         selection.refresh(messages, final_output);
     }
-    let mut rows = Vec::new();
+    let mut rows: Vec<AnyElement> = Vec::new();
     if truncated {
         rows.push(
-            div()
+            dock_role(conversation::Role::Aside, &theme)
                 .w_full()
-                .text_size(TextSize::XSmall.px(&theme))
                 .text_color(theme.text_muted)
                 .child(tr!("subagent.truncated"))
                 .into_any_element(),
@@ -941,6 +947,7 @@ fn dock_message_rows(
             theme,
             expanded.clone(),
             copied.clone(),
+            table_breakout,
         ));
     }
     if let Some(final_output) = final_output {
@@ -953,18 +960,52 @@ fn dock_message_rows(
                 .mt(DynamicSpacing::Base08.px(&theme))
                 .pt(DynamicSpacing::Base08.px(&theme))
                 .border_t_1()
-                .border_color(theme.border)
+                .border_color(conversation::hairline(&theme))
                 .child(transcript_view::render_subagent_markdown(
                     final_output,
                     messages.len(),
                     theme,
                     expanded,
                     copied,
+                    Some(table_breakout),
                 ))
                 .into_any_element(),
         );
     }
-    rows
+    let last = rows.len().saturating_sub(1);
+    rows.into_iter()
+        .enumerate()
+        .map(|(ix, row)| dock_row_frame(row, ix == 0, ix == last, table_breakout, theme))
+        .collect()
+}
+
+/// The transcript's row rhythm on the dock's rows: the same horizontal measure
+/// and section gap, plus the wider open at the first row and close at the
+/// last. The measure is the breakout's column, so a full-width dock keeps
+/// prose and tables on one reading column instead of stretching the prose.
+fn dock_row_frame(
+    row: AnyElement,
+    first: bool,
+    last: bool,
+    breakout: TableBreakout,
+    theme: Theme,
+) -> AnyElement {
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px(DynamicSpacing::Base20.px(&theme))
+        .py(DynamicSpacing::Base08.px(&theme))
+        .when(first, |row| row.pt(DynamicSpacing::Base24.px(&theme)))
+        .when(last, |row| row.pb(DynamicSpacing::Base24.px(&theme)))
+        .child(
+            div()
+                .w(breakout.column_width)
+                .flex_none()
+                .min_w_0()
+                .child(row),
+        )
+        .into_any_element()
 }
 
 /// The dock's drag-select, link and right-click handlers, on a transparent
@@ -998,12 +1039,18 @@ fn subagent_message(
     theme: Theme,
     expanded: ExpandedBlocks,
     copied: CopiedSections,
+    table_breakout: TableBreakout,
 ) -> AnyElement {
     match message.kind {
-        MessageKind::Text => {
-            transcript_view::render_subagent_markdown(&message.text, index, theme, expanded, copied)
-                .into_any_element()
-        }
+        MessageKind::Text => transcript_view::render_subagent_markdown(
+            &message.text,
+            index,
+            theme,
+            expanded,
+            copied,
+            Some(table_breakout),
+        )
+        .into_any_element(),
         MessageKind::ToolCall => {
             let pending = tool_call_pending(messages, index);
             let name = message
@@ -1150,7 +1197,7 @@ mod tests {
     };
     use crate::subagent_status::{MessageKind, TranscriptMessage};
     use crate::theme;
-    use crate::theme::tokens::{scrollbar, DynamicSpacing};
+    use crate::theme::tokens::{conversation, scrollbar, DynamicSpacing};
     use crate::transcript_view::{TextSelection, TextSelectionState};
     use gpui::{Context, MouseButton, Render, Window, div, point, prelude::*, px, size};
 
@@ -1229,8 +1276,6 @@ mod tests {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .gap(DynamicSpacing::Base08.px(&theme))
-                    .p(DynamicSpacing::Base12.px(&theme))
                     .children(dock_message_rows(
                         &self.messages,
                         self.final_output.as_deref(),
@@ -1239,6 +1284,7 @@ mod tests {
                         Rc::new(RefCell::new(HashSet::new())),
                         Rc::new(RefCell::new(HashMap::new())),
                         Some(&self.selection),
+                        crate::transcript_view::table_breakout_for(px(700.), &theme),
                     ))
                     .child(dock_selection_layer(&self.selection))
             }
@@ -1289,6 +1335,10 @@ mod tests {
                 move |_, _| view.clone().into_any_element(),
             );
         };
+        // The dock reads at the transcript's scale: one prose line is the
+        // canonical `Role::Prose` line box, not the old 12/18 pane scale.
+        let prose_line =
+            cx.update(|_, cx| f32::from(conversation::Role::Prose.of(theme::get(cx)).line_height));
         paint(cx);
 
         let blocks = state.borrow();
@@ -1323,6 +1373,26 @@ mod tests {
             .find(|block| block.text.contains("Reading the parser next."))
             .map(|block| block.bounds)
             .unwrap();
+        assert!(
+            (f32::from(prose.size.height) - prose_line).abs() < 0.5,
+            "dock prose is one canonical line box ({prose_line}px), got {}",
+            f32::from(prose.size.height)
+        );
+        // The row's measure is the breakout column: 700px minus the row's own
+        // `Base20` padding on both sides. A drift off that token fails here.
+        let pad =
+            f32::from(DynamicSpacing::Base20.px(&theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        assert!(
+            (f32::from(prose.left()) - pad).abs() < 0.5,
+            "dock prose starts at the row's padding ({pad}px), got {}",
+            f32::from(prose.left())
+        );
+        assert!(
+            (f32::from(prose.size.width) - (700. - pad * 2.)).abs() < 0.5,
+            "dock prose fills the breakout column ({}px), got {}",
+            700. - pad * 2.,
+            f32::from(prose.size.width)
+        );
         let result = blocks
             .blocks
             .iter()

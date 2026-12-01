@@ -106,6 +106,30 @@ mod tests {
         assert_eq!(h1_line, gpui::px(28.));
     }
 
+    /// The breakout is the row's content measure at every density — the row
+    /// minus the padding its caller puts around it — capped at the reading
+    /// column. A literal would drift off `DynamicSpacing::Base20`.
+    #[test]
+    fn the_table_breakout_follows_the_row_padding() {
+        for ui_font_size in [13., 14., 16.] {
+            let theme = Theme::dark().with_ui(crate::theme::UiPrefs {
+                ui_font_size,
+                editor_font_size: 16.,
+                ..crate::theme::UiPrefs::default()
+            });
+            let pad = crate::theme::tokens::DynamicSpacing::Base20.px(&theme) * 2.;
+            assert_eq!(
+                table_breakout_for(gpui::px(460.), &theme).column_width,
+                gpui::px(460.) - pad
+            );
+        }
+        let theme = Theme::dark();
+        assert_eq!(
+            table_breakout_for(gpui::px(2400.), &theme).column_width,
+            gpui::px(CONTENT_MAX_WIDTH)
+        );
+    }
+
     #[test]
     fn fold_label_falls_back_without_elapsed() {
         assert_eq!(fold_label(None), "Worked");
@@ -3091,7 +3115,7 @@ mod tests {
             }
             let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
             let pad = f32::from(DynamicSpacing::Base12.px(&theme));
-            let available = f32::from(table_breakout_for(px(width)).column_width);
+            let available = f32::from(table_breakout_for(px(width), &theme).column_width);
             let short = plan_table(
                 &[
                     RichText::from_plain("One"),
