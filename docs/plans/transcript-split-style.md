@@ -1,12 +1,10 @@
 # Plan — Split transcript_view, restyle it on gpui-ai's grammar, share the display logic
 
-**Status:** Steps 1–3b implemented on `feat/transcript-split-style` (split: 11
-commits; style pass: 11 commits on `conversation` tokens + owner alignment
-`e9f9939`; dock tool cards `41980ea`; dock selection `e695690`+`23abe0d`). Suite
-1564/0/7 on macOS. Outstanding: the owner's visual acceptance (D8, including the
-dock wheel/selection coexistence check), the migration branch's Windows gate and
-fork review (D9) — the owner runs both after this branch's code work, which is now
-complete.
+**Status:** Steps 1–3b implemented AND visually accepted by the owner (D8 passed,
+2026-11-30: live run, dock selection + wheel/thumb coexistence confirmed). Suite
+1564/0/7 on macOS. Outstanding: the migration branch's Windows gate (D10) and fork
+review — the owner's remaining steps; then merge in D9 order (migration first, this
+branch rebase + merge).
 **Owner:** TBD
 **Scope:** `crates/orbit-pi/src/transcript_view.rs` (12,898 lines), its 9 external
 consumers, `theme/tokens.rs`, `app/subagent_ui.rs`. No palette change, no motion work.
