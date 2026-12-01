@@ -108,6 +108,8 @@ mod skills;
 mod subagent_status;
 mod temp_files;
 mod terminal;
+#[cfg(test)]
+mod test_harness;
 mod text_measure;
 mod theme;
 mod thinking_display;
@@ -126,7 +128,7 @@ mod workspace_picker;
 mod worktree;
 mod worktree_setup;
 
-use gpui::{actions, App, Application, KeyBinding, Menu, MenuItem, SystemMenuType};
+use gpui::{actions, App, KeyBinding, Menu, MenuItem, SystemMenuType};
 
 // Composer-scoped actions (bound in the `Composer` key context).
 actions!(
@@ -587,6 +589,7 @@ pub(crate) fn app_menus() -> Vec<Menu> {
     let app = tr!("app.name");
     vec![
         Menu {
+            disabled: false,
             name: app.clone().into(),
             items: vec![
                 MenuItem::action(tr!("menu.about", app = app.clone()), OpenAbout),
@@ -600,6 +603,7 @@ pub(crate) fn app_menus() -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: tr!("menu.file").into(),
             items: vec![
                 MenuItem::action(tr!("menu.new_task"), NewSession),
@@ -609,6 +613,7 @@ pub(crate) fn app_menus() -> Vec<Menu> {
         // Editing keys ride the `Composer` context, so these enable while a
         // text field owns focus and grey out elsewhere.
         Menu {
+            disabled: false,
             name: tr!("menu.edit").into(),
             items: vec![
                 MenuItem::action(tr!("menu.cut"), Cut),
@@ -618,6 +623,7 @@ pub(crate) fn app_menus() -> Vec<Menu> {
             ],
         },
         Menu {
+            disabled: false,
             name: tr!("menu.view").into(),
             items: vec![
                 MenuItem::action(tr!("menu.command_palette"), ToggleCommandPalette),
@@ -646,7 +652,10 @@ fn main() {
         std::process::exit(code);
     }
 
-    let mut application = Application::new().with_assets(assets::Assets);
+    // `gpui` no longer builds its own application: the platform backends
+    // (macOS/Metal, Windows/DirectX, Linux/Blade) live in `gpui-pre-platform`,
+    // and this constructor picks the current target's.
+    let mut application = gpui_platform::application().with_assets(assets::Assets);
     // Remote author avatars need an HTTP client; without one GPUI renders
     // nothing for `img("https://…")` and the monogram fallback shows instead.
     if let Some(client) = http::avatar_client() {
@@ -659,8 +668,19 @@ fn main() {
         // Rename the process before the menu bar is built so macOS labels the
         // application menu "Orbit" instead of the executable (`orbit-pi`).
         platform::set_process_name("Orbit");
-        bind_keys(cx);
         theme::init(cx);
+        // gpui-component comes up over the app's own palette: its `Root` is the
+        // window's top-level view (see `main_window::open`) and its theme is
+        // the `ActiveTheme` global components will read. Nothing is rendered
+        // from it yet — the bridge exists so the two never disagree about a
+        // token once something is.
+        theme::install_component_theme(cx);
+        // The app's keymap is installed *after* the component library's: a
+        // binding whose context matches at the same depth as another is
+        // resolved in favor of the one added later, and `Root` carries its own
+        // Tab/Shift-Tab bindings in a context every surface sits inside (see
+        // `main_window`'s keymap test).
+        bind_keys(cx);
         // Adopt the persisted interface language before the first paint (and
         // before the menu bar below reads its labels).
         i18n::set_language(theme::get(cx).ui.language);

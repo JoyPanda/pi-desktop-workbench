@@ -46,6 +46,11 @@ use serde_json::Value;
 
 use orbit_rpc::MessageUsage;
 
+use gpui_ai::stream::{ProgressState, Progressive};
+use gpui_ai::tool_call as gpui_ai_tool;
+use gpui_ai::tool_call::ToolInvocation;
+use gpui_component::IconNamed;
+
 use crate::agent_call_display::AgentCallDisplay;
 use crate::app::{
     button_frame, file_badge, file_glyph, file_icon_tile, icon_button_frame, nerd_font_family,
@@ -1194,6 +1199,7 @@ fn paint_link_mark(
     let _ = window.paint_svg(
         bounds,
         "icons/arrow-up-right.svg".into(),
+        None,
         TransformationMatrix::unit(),
         color,
         cx,
@@ -2983,85 +2989,42 @@ fn render_activity_group(
         .sum::<usize>()
         .saturating_sub(1);
     let key = (ix, range.start);
-    let mut group = div()
-        .debug_selector(move || format!("activity-group-{ix}-{}", key.1))
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(DynamicSpacing::Base04.px(&theme))
-        // Let the summary chip hug its content so it reads as a control
-        // instead of a full-width band across the answer column.
-        .items_start()
-        .child(
-            button_frame(
-                div().id(ElementId::NamedInteger(
-                    "activity-toggle".into(),
-                    ((ix as u64) << 20) | range.start as u64,
-                )),
-                &theme,
-                ButtonSize::Medium,
-            )
-            .min_w_0()
-            .max_w_full()
-            // Same content inset as the thought card (`Base12`), so the
-            // summary label and "Thought" share one left edge. `button_frame`
-            // pads a Medium control with `Base08`; this replaces that.
-            .px(DynamicSpacing::Base12.px(&theme))
-            // Raised fill + hairline = DESIGN.md's chip treatment: the
-            // open state steps the border up for emphasis.
-            .raised(theme.surface_elevated, &theme)
-            .border_1()
-            .border_color(if open {
-                theme.border_strong
-            } else {
-                theme.border
-            })
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .raised(theme.surface_hover, &theme)
-                    .text_color(theme.text_primary)
-            })
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.text_secondary)
-                    .child(title),
-            )
-            .child(glyph(
-                if open {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                },
-                IconSize::XSmall.px(&theme),
-                theme.text_muted,
-            ))
-            .on_click({
-                let expanded_activities = expanded_activities.clone();
-                let scroller = scroller.clone();
-                move |_, _, cx| {
-                    let mut map = expanded_activities.borrow_mut();
-                    let next = !map.get(&key).copied().unwrap_or(false);
-                    map.insert(key, next);
-                    scroller.remeasure_toggle(ix);
-                    cx.refresh_windows();
-                }
-            }),
-        );
+    let count = steps.iter().map(|step| step.tools.len()).sum::<usize>();
+    // gpui-ai's `ToolGroup` folds the run: its header carries the chevron, the
+    // app's counted title and the call count, and it emits the toggle the app
+    // maps back onto `ExpandedActivities`. Its children are arbitrary elements,
+    // so the cards below stay app-rendered — which is what lets the group's
+    // body be adopted while every card's body keeps the app's selection.
+    let mut group = gpui_ai_tool::ToolGroup::new(SharedString::from(format!(
+        "activity-{ix}-{}",
+        key.1
+    )))
+    .title(title)
+    .count(count)
+    .active(live)
+    // The app owns the state; the component only proposes the next value.
+    .open(open)
+    .on_event({
+        let expanded_activities = expanded_activities.clone();
+        let scroller = scroller.clone();
+        move |event: &gpui_ai_tool::ToolGroupEvent, _window, cx| {
+            // `Toggled` is the group's only interaction: an expansion-state
+            // request the app performs.
+            let gpui_ai_tool::ToolGroupEvent::Toggled { open, .. } = event;
+            expanded_activities.borrow_mut().insert(key, *open);
+            scroller.remeasure_toggle(ix);
+            cx.refresh_windows();
+        }
+    })
+    // Let the summary hug its content so it reads as a control instead of a
+    // full-width band across the answer column; the cards below keep their
+    // own full width.
+    .items_start();
 
     if open {
         let mut body = div()
             .w_full()
             .min_w_0()
-            .ml(DynamicSpacing::Base06.px(&theme))
-            .pl(DynamicSpacing::Base12.px(&theme))
-            .pb(px(2.))
-            .border_l_1()
-            .border_color(theme.border)
             .flex()
             .flex_col()
             .gap(DynamicSpacing::Base08.px(&theme));
@@ -3081,7 +3044,6 @@ fn render_activity_group(
                 render_activity_card(
                     tool,
                     pulse,
-                    !pulse,
                     theme,
                     nerd,
                     (ix, flat),
@@ -3096,8 +3058,12 @@ fn render_activity_group(
         }
         group = group.child(body);
     }
-
-    group
+    // The app addresses the row by this selector (tests and nothing else).
+    div()
+        .debug_selector(move || format!("activity-group-{ix}-{}", key.1))
+        .w_full()
+        .min_w_0()
+        .child(group)
 }
 
 /// How long a step's reasoning took. Live runs carry the measured value on
@@ -3314,7 +3280,7 @@ fn render_thinking_body(
     // card must not call `scroll_to_bottom` — that flag would apply the next
     // time the reader opens it.
     let detached = thinking_detached.borrow().contains(&key);
-    let at_bottom = thinking_is_at_bottom(handle.offset().y, handle.max_offset().height);
+    let at_bottom = thinking_is_at_bottom(handle.offset().y, handle.max_offset().y);
     match thinking_scroll_action(collapsed, streaming, detached, at_bottom) {
         ThinkingScroll::Follow => handle.scroll_to_bottom(),
         ThinkingScroll::Rejoin => {
@@ -3517,7 +3483,7 @@ fn chain_thinking_scroll(
     cx: &mut App,
 ) {
     let offset = handle.offset();
-    let max = handle.max_offset().height;
+    let max = handle.max_offset().y;
     let previous = before.get();
     let Some((clamped, split_residual)) = split_wheel_since_snapshot(previous, offset.y, max)
     else {
@@ -4040,11 +4006,80 @@ fn render_ask_card(tool: &ToolCall, theme: Theme, key: (usize, usize)) -> AnyEle
     card.into_any_element()
 }
 
+/// One tool glyph from this app's own asset tree, addressed by path.
+///
+/// gpui-ai's `ToolCall` takes its icon as an `IconNamed`, and `IconNamed` is
+/// implemented for the bundled icon enum, not for a path. This is the
+/// adapter for the other side of the asset multiplexer: the path resolves
+/// through the window's `AssetSource`, so a tool glyph is our artwork when
+/// both trees carry the same name.
+struct ToolGlyph(&'static str);
+
+impl IconNamed for ToolGlyph {
+    fn path(self) -> SharedString {
+        SharedString::from(self.0)
+    }
+}
+
+/// The lifecycle gpui-ai's card vocabulary needs for one call: a failure
+/// wins, then a call that is still running, then settled work.
+fn tool_card_state(tool: &ToolCall, pulse: bool) -> ProgressState {
+    if tool.failed {
+        ProgressState::Failed(error_snippet(tool).into())
+    } else if pulse {
+        ProgressState::Running
+    } else {
+        ProgressState::Complete
+    }
+}
+
+/// The header's identity slot, rendered by gpui-ai's `ToolCall`: the shared
+/// status glyph for the call's lifecycle (spinner, check, cross, in one
+/// fixed slot), the tool's own icon, the verb, and the status badge.
+///
+/// It is a snapshot, not a card: the component's disclosure stays shut
+/// (`open(false)`) and it gets no event handler, because the body it would
+/// open is app-rendered. Everything else in the row — the preview column, the
+/// truncation and line-count chips, the copy-diff control, the chevron — is
+/// app chrome the component has no slot for, and the shell keeps the card's
+/// own click. Wrapping the identity this way is what plan D7 asks for: the
+/// component's vocabulary is adopted, the app's behaviors interleave rather
+/// than being forked into it.
+fn tool_card_identity(
+    tool: &ToolCall,
+    action: &str,
+    pulse: bool,
+    key: (usize, usize),
+) -> impl IntoElement {
+    let invocation = ToolInvocation::new(
+        SharedString::from(format!("tool-{}-{}", key.0, key.1)),
+        SharedString::from(action.to_string()),
+    )
+    .icon(ToolGlyph(activity_icon(&tool.name)));
+    let call = match tool_card_state(tool, pulse) {
+        ProgressState::Failed(reason) => Progressive::failed(invocation, reason),
+        ProgressState::Running => Progressive::running(invocation),
+        // A settled call is complete; the app has no `Pending` tool, so that
+        // arm folds into the settled one rather than inventing a third state.
+        ProgressState::Complete | ProgressState::Pending => Progressive::complete(invocation),
+    };
+    gpui_ai_tool::ToolCall::new(&call)
+        .open(false)
+        // A snapshot, not a card: intrinsic width, because every slot to its
+        // right is app-owned and must keep its place...
+        .flex_none()
+        .w_auto()
+        // ...and no surface of its own. These are style refinements, which the
+        // component applies last, so clearing the background and border leaves
+        // no second card drawn around three glyphs.
+        .bg(gpui::transparent_black())
+        .border_color(gpui::transparent_black())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_activity_card(
     tool: &ToolCall,
     pulse: bool,
-    complete: bool,
     theme: Theme,
     nerd: Option<&SharedString>,
     key: (usize, usize),
@@ -4069,18 +4104,6 @@ fn render_activity_card(
     let detail = match mcp {
         Some((_, tool_name)) => tool_name.to_string(),
         None => activity_preview(tool),
-    };
-    let icon = activity_icon(&tool.name);
-    // The glyph tone: state color while the call runs or once it failed;
-    // settled work is monochrome ink. The glyph shape names the kind, so a
-    // per-kind hue was decoration that spent the accent budget and turned a
-    // long transcript into a field of tinted badges.
-    let tone = if tool.failed {
-        theme.error
-    } else if pulse {
-        theme.accent_text
-    } else {
-        theme.text_secondary
     };
     let is_command = tool_command(tool).is_some();
     let has_diff = tool.added > 0 || tool.removed > 0;
@@ -4120,8 +4143,11 @@ fn render_activity_card(
         .bg(theme.overlay)
         .child(
             div()
-                .h(DynamicSpacing::Base32.px(&theme))
-                .px(DynamicSpacing::Base08.px(&theme))
+                .min_h(DynamicSpacing::Base32.px(&theme))
+                // The identity slot brings gpui-component's header padding
+                // (`md`), which is the same inset the detail sections below
+                // use; the row adds only its trailing inset.
+                .pr(DynamicSpacing::Base08.px(&theme))
                 .flex()
                 .items_center()
                 .gap(DynamicSpacing::Base08.px(&theme))
@@ -4133,14 +4159,7 @@ fn render_activity_card(
                 })
                 .when(has_detail, |row| row.cursor_pointer())
                 .hover(|style| style.bg(theme.overlay_strong))
-                .child(activity_badge(icon, tone, theme))
-                .child(
-                    div()
-                        .flex_none()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
-                        .child(action),
-                )
+                .child(tool_card_identity(tool, &action, pulse, key))
                 .when(!detail.is_empty(), |row| {
                     if is_command {
                         // Terminal preview: a muted prompt sigil then the
@@ -4236,31 +4255,6 @@ fn render_activity_card(
                 })
                 .when(has_diff, |row| {
                     row.child(render_line_delta(added, removed, theme))
-                })
-                .when(pulse, |row| {
-                    row.child(crate::app::spinner(
-                        ElementId::NamedInteger(
-                            "activity-spin".into(),
-                            (key.0 as u64) << 16 | key.1 as u64,
-                        ),
-                        IconSize::XSmall.px(&theme),
-                        theme.accent_text,
-                        theme,
-                    ))
-                })
-                .when(tool.failed, |row| {
-                    row.child(glyph(
-                        "icons/stop.svg",
-                        IconSize::XSmall.px(&theme),
-                        theme.error,
-                    ))
-                })
-                .when(complete && !tool.failed, |row| {
-                    row.child(glyph(
-                        "icons/check.svg",
-                        IconSize::XSmall.px(&theme),
-                        theme.text_muted,
-                    ))
                 })
                 .when_some(diff.clone(), |row, rows| {
                     let copied = copied_sections
@@ -4405,15 +4399,22 @@ fn first_error_line(value: &Value) -> Option<String> {
     }
 }
 
+/// The fact a failed call shows on its card: the first readable error line
+/// from its captured output, or the fallback that says nothing was captured.
+/// Never invented — the card, its strip and its accessibility description all
+/// read this one string.
+fn error_snippet(tool: &ToolCall) -> String {
+    tool.output
+        .as_ref()
+        .and_then(first_error_line)
+        .unwrap_or_else(|| tr!("transcript.run_failed"))
+}
+
 /// One-line error strip on a failed tool card: red-washed, drawn stop
 /// glyph, and the actual error text (never invented — the fallback says
 /// when nothing was captured).
 fn render_tool_error_strip(tool: &ToolCall, round_bottom: bool, theme: Theme) -> impl IntoElement {
-    let snippet = tool
-        .output
-        .as_ref()
-        .and_then(first_error_line)
-        .unwrap_or_else(|| tr!("transcript.run_failed"));
+    let snippet = error_snippet(tool);
     div()
         .w_full()
         .border_t_1()
@@ -8185,11 +8186,11 @@ pub(crate) fn activity_icon(name: &str) -> &'static str {
     }
 }
 
-/// A tool glyph in its category badge: a 22px rounded square washed at a low
+/// A glyph in its category badge: a 22px rounded square washed at a low
 /// alpha of the tone, the glyph at full strength. The wash lifts the icon out
-/// of the prose column so a tool row reads as a control at a glance, in every
-/// palette. `tone` is the state color while the call runs/fails, the work
-/// kind's tint once it settles (see `work_tint`).
+/// of the prose column so a card reads as a control at a glance, in every
+/// palette. `tone` is the card's own accent — a summary or notice card's
+/// identity hue.
 fn activity_badge(icon: &'static str, tone: Hsla, theme: Theme) -> impl IntoElement {
     let wash = match theme.mode {
         ThemeMode::Dark => 0.16,
@@ -9514,7 +9515,7 @@ mod tests {
     #[gpui::test]
     fn a_mermaid_fence_paints_a_diagram(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
 
         struct DiagramDocView;
         impl gpui::Render for DiagramDocView {
@@ -9530,7 +9531,7 @@ mod tests {
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(420.), px(420.)),
-            move |_, _| view.clone(),
+            move |_, _| view.clone().into_any_element(),
         );
         cx.run_until_parked();
 
@@ -9558,7 +9559,7 @@ mod tests {
         // yet, and laying one out per heartbeat would trade a frame for a
         // flicker. The same fence upgrades as soon as the row settles.
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let settled = Rc::new(Cell::new(false));
 
         struct StreamingView(Rc<Cell<bool>>);
@@ -9587,7 +9588,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(420.), px(420.)),
-                move |_, _| view.clone(),
+                move |_, _| view.clone().into_any_element(),
             );
             cx.run_until_parked();
         };
@@ -9887,7 +9888,7 @@ mod tests {
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(600.), px(200.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
         let state = selection.borrow();
         assert_eq!(state.blocks.len(), 1);
@@ -10702,7 +10703,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(width), px(1600.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             let plan = plan_table(&header, &rows, Some(width), theme);
             let state = selection.borrow();
@@ -10763,7 +10764,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(width), px(800.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             let plan = plan_table(&header, &rows, Some(width), theme);
             let state = selection.borrow();
@@ -10794,7 +10795,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(300.), px(300.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
         draw(cx);
@@ -10845,7 +10846,7 @@ mod tests {
         }
 
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
             user: true,
@@ -10872,7 +10873,7 @@ mod tests {
         let _ = cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(900.), px(600.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
 
         let chip = cx
@@ -10975,7 +10976,7 @@ mod tests {
         }
 
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
             user: true,
@@ -11003,7 +11004,7 @@ mod tests {
         let _ = cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(900.), px(600.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
 
         let bounds = cx
@@ -11018,7 +11019,7 @@ mod tests {
     #[gpui::test]
     fn a_failed_turn_does_not_paint_an_inline_agent_error(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let error = "Request timed out.: This operation was aborted (20)";
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
@@ -11060,7 +11061,7 @@ mod tests {
         let _ = cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(900.), px(800.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
 
         assert!(
@@ -11094,7 +11095,7 @@ mod tests {
     #[gpui::test]
     fn summary_cards_render_collapsed_and_expanded(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let boundary = |branch: bool, summary: &str, tokens: Option<u64>| ChatMessage {
             user: false,
             summary: Some(SummaryRow {
@@ -11132,7 +11133,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(800.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         }
     }
@@ -11142,7 +11143,7 @@ mod tests {
     #[gpui::test]
     fn notice_cards_render_short_and_long(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let long = (0..8)
             .map(|n| format!("- plan {n}"))
             .collect::<Vec<_>>()
@@ -11182,7 +11183,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(800.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         }
     }
@@ -11192,7 +11193,7 @@ mod tests {
     #[gpui::test]
     fn user_prompt_outer_edge_matches_the_prose_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let prose = messages.borrow()[0].steps[0].text.clone();
@@ -11211,7 +11212,7 @@ mod tests {
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(1400.), px(900.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
         let selection = state.borrow();
         let prose_bounds = selection
@@ -11239,7 +11240,7 @@ mod tests {
     #[gpui::test]
     fn tables_fit_their_content_without_filling_the_strip_or_pane(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let prose = "Normal prose keeps its centered reading width. "
@@ -11279,7 +11280,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(width), px(1600.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             let selection = state.borrow();
             let bounds = |text: &str| {
@@ -11356,7 +11357,7 @@ mod tests {
     #[gpui::test]
     fn table_stays_inside_the_prose_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let before = "Before the table, prose keeps its reading width. "
@@ -11395,7 +11396,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(width), px(1600.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             let selection = state.borrow();
             let before = selection
@@ -11443,7 +11444,7 @@ mod tests {
     #[gpui::test]
     fn wide_table_scrolls_inside_the_prose_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let before = "Before the wide table, prose keeps its reading width. "
@@ -11474,7 +11475,7 @@ mod tests {
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(1400.), px(1600.)),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
         let selection = state.borrow();
         let bounds = |text: &str| {
@@ -11504,7 +11505,7 @@ mod tests {
     #[gpui::test]
     fn expanded_activity_stays_inside_the_original_message_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let prose = "A wrapping paragraph before the next activity group. "
@@ -11554,7 +11555,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(width), px(1600.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             let column_width = px(CONTENT_MAX_WIDTH.min(width - 40.));
             let column_left = (px(width) - column_width) / 2.;
@@ -11608,7 +11609,7 @@ mod tests {
     #[gpui::test]
     fn thoughts_stay_beside_split_tool_groups_and_out_of_the_fold(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let tool = |name: &str| ToolCall {
             name: name.into(),
             summary: name.into(),
@@ -11662,7 +11663,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1200.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
 
@@ -11783,7 +11784,7 @@ mod tests {
     #[gpui::test]
     fn earlier_rows_fold_pre_prose_work_and_keep_the_rest(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let tool = |name: &str| ToolCall {
             name: name.into(),
             summary: name.into(),
@@ -11813,7 +11814,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1200.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
 
@@ -11888,7 +11889,7 @@ mod tests {
     #[gpui::test]
     fn an_explicitly_opened_thought_stays_open_under_the_fold(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
             ChatMessage {
                 user: false,
@@ -11962,7 +11963,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1200.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx, false);
@@ -11986,7 +11987,7 @@ mod tests {
         use crate::transcript::Transcript;
 
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let mut transcript = Transcript::new();
         transcript.load_from(&serde_json::json!({
             "messages": [
@@ -12031,7 +12032,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1400.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx);
@@ -12080,7 +12081,7 @@ mod tests {
         use crate::transcript::Transcript;
 
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let mut transcript = Transcript::new();
         transcript.load_from(&serde_json::json!({
             "messages": [
@@ -12124,7 +12125,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1400.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx);
@@ -12197,7 +12198,7 @@ mod tests {
         cx: &mut gpui::TestAppContext,
     ) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         messages.borrow_mut().truncate(1);
@@ -12258,7 +12259,7 @@ mod tests {
                 cx.draw(
                     point(px(0.), px(0.)),
                     gpui::size(px(width), height),
-                    |_, _| view.clone(),
+                    |_, _| view.clone().into_any_element(),
                 );
                 let indicator = cx.debug_bounds("working-indicator").unwrap();
                 // The row's `pb` is `DynamicSpacing::Base24`; only that final
@@ -12301,12 +12302,210 @@ mod tests {
         cx.draw(
             point(px(0.), px(0.)),
             gpui::size(px(1800.), height),
-            |_, _| view.clone(),
+            |_, _| view.clone().into_any_element(),
         );
         let last_tool = cx.debug_bounds("tool-card-0-11").unwrap();
         assert!(
             (px(0.)..px(100.)).contains(&(height - last_tool.bottom())),
             "only the footer and row padding should follow the settled work"
+        );
+    }
+
+    /// Phase 2 step 4: a tool run folds through gpui-ai's `ToolGroup`. The
+    /// group's header is the component's (chevron, title, call count) and the
+    /// cards it reveals are the app's own, because the group's children are
+    /// arbitrary elements — which is what keeps an adopted group from
+    /// costing the cards their app-owned selection and copy.
+    #[gpui::test]
+    fn adopted_tool_group_folds_the_apps_cards(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![Step {
+                tools: vec![
+                    bash_call(Some("all green"), false),
+                    bash_call(Some("still green"), false),
+                ],
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+        }]));
+        let paint = |cx: &mut gpui::VisualTestContext, open_work: bool| {
+            let scroller = MessageScrollerState::new(messages.borrow().len());
+            let view = cx.update(|_, cx| {
+                cx.new(|_| SelectTestView {
+                    messages: messages.clone(),
+                    state: state.clone(),
+                    scroller,
+                    main_width: px(900.),
+                    open_work,
+                    live: false,
+                })
+            });
+            cx.draw(
+                point(px(0.), px(0.)),
+                gpui::size(px(900.), px(900.)),
+                |_, _| view.clone().into_any_element(),
+            );
+        };
+
+        // Closed: the component's header stands alone and the cards it would
+        // reveal are not in the tree.
+        paint(cx, false);
+        let group = cx
+            .debug_bounds("activity-group-0-0")
+            .expect("the app still owns the row slot");
+        let header = cx
+            .debug_bounds("tool-group-toggle-activity-0-0")
+            .expect("the group's header is gpui-ai's ToolGroup");
+        assert!(header.left() >= group.left(), "{header:?} in {group:?}");
+        assert!(header.right() <= group.right(), "{header:?} in {group:?}");
+        assert!(
+            header.size.width < group.size.width,
+            "the summary hugs its label instead of banding the column: {header:?}"
+        );
+        assert!(
+            cx.debug_bounds("tool-card-0-0").is_none(),
+            "a closed group paints no cards"
+        );
+
+        // Open: the same header, with the app's cards as the component's
+        // children. Their output is still selectable (the card test above).
+        paint(cx, true);
+        assert!(cx.debug_bounds("tool-group-calls-activity-0-0").is_some());
+        assert!(cx.debug_bounds("tool-card-0-0").is_some());
+        assert!(cx.debug_bounds("tool-card-0-1").is_some());
+    }
+
+    /// One call with a captured result, for the card tests below.
+    fn bash_call(output: Option<&str>, failed: bool) -> ToolCall {
+        ToolCall {
+            name: "bash".into(),
+            summary: "cargo test".into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: Some(serde_json::json!({ "command": "cargo test" })),
+            output: output.map(|text| Value::String(text.into())),
+            failed,
+            facts: Default::default(),
+        }
+    }
+
+    /// Phase 2: a failure outranks a running pulse (a failed call is not still
+    /// working), and settled work is complete. The card's status glyph and
+    /// badge read this state, so the mapping is the component's whole input.
+    #[test]
+    fn tool_card_state_reports_failure_running_then_settled() {
+        let failed = bash_call(Some("error: no such file"), true);
+        assert_eq!(
+            tool_card_state(&failed, true),
+            ProgressState::Failed("error: no such file".into())
+        );
+        // No captured output still names the failure instead of rendering an
+        // empty reason.
+        let silent = bash_call(None, true);
+        assert_eq!(
+            tool_card_state(&silent, false),
+            ProgressState::Failed(tr!("transcript.run_failed").into())
+        );
+        let running = bash_call(None, false);
+        assert_eq!(tool_card_state(&running, true), ProgressState::Running);
+        assert_eq!(tool_card_state(&running, false), ProgressState::Complete);
+    }
+
+    /// Phase 2 step 3: the tool card's identity slot is gpui-ai's `ToolCall`
+    /// while its body stays app-rendered. The card keeps its own selector, the
+    /// component paints its slot inside it, and the output below is still one
+    /// of the app's selectable blocks.
+    ///
+    /// The regression this guards is the component's own body: it renders
+    /// through gpui-component's `TextView`, whose text is selectable only
+    /// through the native selection layer the shell suppresses
+    /// (`main_window::suppress_native_text_selection`) in favour of the app's
+    /// stack — so a drag over an adopted body would copy nothing.
+    #[gpui::test]
+    fn adopted_tool_card_identity_keeps_the_body_app_selectable(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![Step {
+                tools: vec![bash_call(Some("running 42 tests\nall green"), false)],
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+        }]));
+        let scroller = MessageScrollerState::new(messages.borrow().len());
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller,
+                main_width: px(900.),
+                open_work: true,
+                live: false,
+            })
+        });
+        let paint = |cx: &mut gpui::VisualTestContext| {
+            let view = view.clone();
+            cx.draw(
+                point(px(0.), px(0.)),
+                gpui::size(px(900.), px(900.)),
+                move |_, _| view.clone().into_any_element(),
+            );
+        };
+        paint(cx);
+
+        assert!(
+            cx.debug_bounds("tool-card-0-0").is_some(),
+            "the app still owns the card shell"
+        );
+        let card = cx.debug_bounds("tool-card-0-0").unwrap();
+        let identity = cx
+            .debug_bounds("tool-call-card-tool-0-0")
+            .expect("the identity slot is gpui-ai's ToolCall");
+        // It sizes to its own content: the row's preview and controls follow
+        // it, so a full-width slot would push them out of the card.
+        assert!(identity.size.width > px(0.), "{identity:?}");
+        assert!(identity.size.width < card.size.width * 0.8, "{identity:?}");
+        assert!(identity.left() >= card.left(), "{identity:?} in {card:?}");
+        assert!(identity.right() <= card.right(), "{identity:?} in {card:?}");
+
+        let line = state
+            .borrow()
+            .blocks
+            .iter()
+            .find(|block| block.text.as_ref() == "running 42 tests")
+            .map(|block| block.bounds)
+            .expect("the tool output registers with the app's selection stack");
+        let start = point(line.left() + px(2.), line.top() + px(6.));
+        let end = point(line.left() + px(600.), line.top() + px(6.));
+        cx.simulate_mouse_down(start, MouseButton::Left, gpui::Modifiers::none());
+        paint(cx);
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), gpui::Modifiers::none());
+        paint(cx);
+        cx.simulate_mouse_up(end, MouseButton::Left, gpui::Modifiers::none());
+        assert_eq!(
+            state.borrow().selected_text().as_deref(),
+            Some("running 42 tests"),
+            "a drag over the output copies it"
         );
     }
 
@@ -12316,7 +12515,7 @@ mod tests {
     #[gpui::test]
     fn transcript_drag_selects_across_paragraphs(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let scroller = MessageScrollerState::new(messages.borrow().len());
@@ -12341,7 +12540,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(600.)),
-                move |_, _| view.clone(),
+                move |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx);
@@ -12395,10 +12594,6 @@ mod tests {
     }
 
     impl gpui::http_client::HttpClient for PngHttpClient {
-        fn type_name(&self) -> &'static str {
-            "PngHttpClient"
-        }
-
         fn user_agent(&self) -> Option<&gpui::http_client::http::HeaderValue> {
             None
         }
@@ -12440,7 +12635,7 @@ mod tests {
         let cx = cx.add_empty_window();
         let requested = Arc::new(std::sync::Mutex::new(Vec::new()));
         cx.update(|_, cx| {
-            cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT));
+            theme::install_test_theme(cx, theme::ThemeKey::ORBIT);
             cx.set_http_client(Arc::new(PngHttpClient {
                 requested: requested.clone(),
             }));
@@ -12466,7 +12661,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(300.), px(300.)),
-                move |_, _| view.clone(),
+                move |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx);
@@ -12504,7 +12699,7 @@ mod tests {
         let cx = cx.add_empty_window();
         let requested = Arc::new(std::sync::Mutex::new(Vec::new()));
         cx.update(|_, cx| {
-            cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT));
+            theme::install_test_theme(cx, theme::ThemeKey::ORBIT);
             cx.set_http_client(Arc::new(PngHttpClient {
                 requested: requested.clone(),
             }));
@@ -12526,7 +12721,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(300.), px(300.)),
-                move |_, _| view.clone(),
+                move |_, _| view.clone().into_any_element(),
             );
         };
         paint(cx);
@@ -12591,7 +12786,7 @@ mod tests {
         }
 
         let cx = cx.add_empty_window();
-        cx.update(|_, cx| cx.set_global(theme::Theme::for_id(theme::ThemeKey::ORBIT)));
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
 
         // One turn that has worked but not yet spoken, so the group has work
         // to fold. No answer text: that is what makes a group "live" — the
@@ -12667,7 +12862,7 @@ mod tests {
             cx.draw(
                 point(px(0.), px(0.)),
                 gpui::size(px(900.), px(1200.)),
-                |_, _| view.clone(),
+                |_, _| view.clone().into_any_element(),
             );
             cx.debug_bounds("tool-card-0-0").is_some()
         };

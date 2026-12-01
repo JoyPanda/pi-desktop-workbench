@@ -26,6 +26,9 @@ pub use registry::{bundled_keys, keys_for, load_install_themes, Chrome, ThemeKey
 /// resolved through this theme.
 pub mod tokens;
 
+mod component;
+pub use component::install as install_component_theme;
+
 /// Dark or light appearance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeMode {
@@ -834,6 +837,7 @@ impl Theme {
             offset: point(px(0.), px(2.)),
             blur_radius: px(10.),
             spread_radius: px(-3.),
+            inset: false,
         }]
     }
 
@@ -895,6 +899,20 @@ pub fn init(cx: &mut App) {
 /// Current theme. Panics if [`init`] has not run.
 pub fn get(cx: &App) -> &Theme {
     cx.global::<Theme>()
+}
+
+/// Both theme globals a painted surface reads: the app palette and the
+/// gpui-component bridge over it.
+///
+/// Production installs them in that order at startup ([`init`], then
+/// [`install_component_theme`]). A test that renders an adopted component needs
+/// gpui-component's `Theme` too — its cards resolve every color, spacing and
+/// type role through it — and going through the bridge is what keeps the values
+/// it reads equal to the app's own.
+#[cfg(test)]
+pub(crate) fn install_test_theme(cx: &mut App, key: ThemeKey) {
+    cx.set_global(Theme::for_id(key));
+    install_component_theme(cx);
 }
 
 /// Whether the user asked to reduce motion. Looping animations should render

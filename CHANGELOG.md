@@ -56,6 +56,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Tool cards read as one family.** A tool call's header now draws its status
+  through the shared lifecycle vocabulary — a spinner, check or cross in a fixed
+  slot beside the tool's own glyph, the verb, and a status badge — instead of a
+  tinted badge plus a separate spinner, check or cross; a run of calls folds
+  behind one summary line with a chevron, its counted title and the number of
+  calls, and shimmers while the run is still going. Everything the card says
+  about the work itself is unchanged: the same command preview, file mark, link,
+  truncation and line-count chips, copy controls, inline edit diff, error strip,
+  and the same selectable, copyable output.
+
 - **Control typography and spacing pass.** Functional text (buttons, chips,
   menu rows, tab/status labels, settings nav) renders SemiBold: the bundled UI
   face ships only Regular/SemiBold, so the earlier Medium request silently fell
