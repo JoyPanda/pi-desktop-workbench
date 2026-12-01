@@ -11,14 +11,26 @@ use std::rc::Rc;
 
 use super::helpers::{icon, icon_button_frame, TipExt, BUTTON_GROUP, PRESS_DIM};
 use super::OrbitApp;
-use crate::subagent_status::{ListRow, MessageKind};
+use crate::subagent_status::{ListRow, MessageKind, TranscriptMessage};
 use crate::theme::tokens::{panel, ButtonSize, DynamicSpacing, TextSize};
 use crate::theme::{self, Theme};
-use crate::transcript_view::{self, CopiedSections, ExpandedBlocks};
+use crate::transcript_view::{
+    self,
+    CopiedSections,
+    DOCK_MENU_IDS,
+    ExpandedBlocks,
+    MessageText,
+    TextScope,
+    TextScopeGuard,
+    TextSelection,
+    TextSelectionState,
+    register_text_selection,
+    text_selection_menu,
+};
 use gpui::{
     canvas, div, fill, point, prelude::*, px, size, AnyElement, Background, Bounds, ClickEvent,
-    ClipboardItem, Context, ElementId, FontWeight, IntoElement, Pixels, Render, ScrollHandle,
-    ScrollWheelEvent, Window,
+    ClipboardItem, Context, ElementId, FontWeight, HitboxBehavior, IntoElement, Pixels, Render,
+    ScrollHandle, ScrollWheelEvent, Window,
 };
 use orbit_rpc::CommandBody;
 
@@ -48,6 +60,63 @@ impl SubagentFoldUi {
             seeded: HashSet::new(),
         }
     }
+}
+
+/// The dock's own text selection for the leaf on screen. The dock paints one
+/// leaf at a time, so this carries the leaf it belongs to and is replaced when
+/// that leaf changes — block keys and a copied message must always describe the
+/// text that painted them. Dock-local by design: the main transcript keeps a
+/// separate cell (D4).
+pub(super) struct SubagentSelectionUi {
+    leaf: String,
+    state: TextSelectionState,
+    /// Message text by painted index, the final answer last: what the
+    /// right-click "Copy Message" resolves. Rebuilt each paint from the window
+    /// on screen instead of cached, so it cannot describe an older inspect.
+    copy: Rc<RefCell<Vec<String>>>,
+}
+
+impl SubagentSelectionUi {
+    fn new(leaf: String) -> Self {
+        Self {
+            leaf,
+            state: Rc::new(RefCell::new(TextSelection::new())),
+            copy: Rc::new(RefCell::new(Vec::new())),
+        }
+    }
+
+    /// Open this paint: the frame bump drops the previous frame's block
+    /// registrations, and the copy source follows the window about to be
+    /// painted.
+    fn refresh(&self, messages: &[TranscriptMessage], final_output: Option<&str>) {
+        self.state.borrow_mut().begin_frame();
+        *self.copy.borrow_mut() = dock_copy_texts(messages, final_output);
+    }
+
+    /// One message's paint scope: its text blocks register with the dock's
+    /// state and carry the index "Copy Message" resolves.
+    fn enter(&self, message_ix: usize) -> TextScopeGuard {
+        TextScopeGuard::enter(TextScope {
+            state: self.state.clone(),
+            message_ix,
+        })
+    }
+
+    /// The lookup the shared selection protocol takes for "Copy Message".
+    fn message_text(&self) -> MessageText {
+        let copy = self.copy.clone();
+        Rc::new(move |ix| copy.borrow().get(ix).cloned().unwrap_or_default())
+    }
+}
+
+/// The dock's copy source, by painted index: each message's text, then the
+/// final answer. Same indices `dock_message_rows` binds each row's scope to.
+fn dock_copy_texts(messages: &[TranscriptMessage], final_output: Option<&str>) -> Vec<String> {
+    let mut texts: Vec<String> = messages.iter().map(|message| message.text.clone()).collect();
+    if let Some(final_output) = final_output {
+        texts.push(final_output.to_string());
+    }
+    texts
 }
 
 /// Drag payload for the output pane's scrollbar thumb. The list thumb stays
@@ -81,6 +150,7 @@ impl OrbitApp {
     /// inspect and not on every frame.
     pub(super) fn place_subagent_scroll(&mut self) {
         self.sync_subagent_folds();
+        self.sync_subagent_selection();
         let epoch = self.subagents.scroll_epoch();
         let epoch_changed = epoch != self.subagent_scroll_placed;
         if epoch_changed {
@@ -117,6 +187,31 @@ impl OrbitApp {
     pub(super) fn clear_subagent_folds(&mut self) {
         self.subagent_folds.clear();
         self.subagent_fold_owner = None;
+    }
+
+    /// The dock's text selection belongs to the leaf on screen: a leaf switch
+    /// (or a closed dock) starts a fresh state, so a drag or a copied message
+    /// can never describe the leaf that just left. The same reset discipline
+    /// as `clear_subagent_folds`, keyed on the painted leaf instead of the
+    /// fold map.
+    fn sync_subagent_selection(&mut self) {
+        let leaf = if self.subagents.is_open() {
+            self.subagents.pane_key().map(str::to_string)
+        } else {
+            None
+        };
+        let Some(leaf) = leaf else {
+            self.subagent_selection = None;
+            return;
+        };
+        if self
+            .subagent_selection
+            .as_ref()
+            .is_some_and(|selection| selection.leaf == leaf)
+        {
+            return;
+        }
+        self.subagent_selection = Some(SubagentSelectionUi::new(leaf));
     }
 
     /// Turn the last paint's fold clicks into content hashes, then open the
@@ -538,10 +633,16 @@ impl OrbitApp {
                 .into_any_element();
         }
         let truncated = self.subagents.truncated(id);
+        // The dock's selection cell, when it is this leaf's: an `Rc` cell, so a
+        // paint can register blocks through `&self`.
+        let selection = self
+            .subagent_selection
+            .as_ref()
+            .filter(|selection| selection.leaf == id);
         // See `wheel_before_probe`: the offset before this event, not a
         // guess rebuilt from `window.line_height()`.
         let wheel_before = Rc::new(Cell::new(px(0.)));
-        let mut body = div()
+        let body = div()
             .id(ElementId::Name(format!("subagent-body-{id}").into()))
             .debug_selector(|| "subagent-body".to_string())
             .flex_1()
@@ -560,54 +661,44 @@ impl OrbitApp {
             .flex_col()
             .gap(DynamicSpacing::Base08.px(&theme))
             .p(DynamicSpacing::Base12.px(&theme))
-            .child(transcript_view::wheel_before_probe(handle, &wheel_before));
-        if truncated {
-            body = body.child(
-                div()
-                    .w_full()
-                    .text_size(TextSize::XSmall.px(&theme))
-                    .text_color(theme.text_muted)
-                    .child(tr!("subagent.truncated")),
-            );
-        }
-        for (index, message) in messages.iter().enumerate() {
-            body = body.child(subagent_message(
+            .child(transcript_view::wheel_before_probe(handle, &wheel_before))
+            .children(dock_message_rows(
                 messages,
-                index,
-                message,
+                final_output,
+                truncated,
                 theme,
-                expanded.clone(),
-                copied.clone(),
+                expanded,
+                copied,
+                selection,
             ));
-        }
-        if let Some(final_output) = final_output {
-            body = body.child(
-                div()
-                    .w_full()
-                    .mt(DynamicSpacing::Base08.px(&theme))
-                    .pt(DynamicSpacing::Base08.px(&theme))
-                    .border_t_1()
-                    .border_color(theme.border)
-                    .child(transcript_view::render_subagent_markdown(
-                        final_output,
-                        messages.len(),
-                        theme,
-                        expanded,
-                        copied,
-                    )),
-            );
-        }
-        div()
+        let mut shell = div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .flex_col()
-            .child(body)
+            .child(body);
+        // Before the thumb strip and the menu, so a press on the strip still
+        // starts a thumb drag instead of a selection, and the menu paints over
+        // both.
+        if let Some(selection) = selection {
+            shell = shell.child(dock_selection_layer(selection));
+        }
+        shell = shell
             .child(overlay_thumb(handle, theme.text_muted.opacity(0.45)))
-            .child(self.subagent_thumb_hit(id, handle))
-            .into_any_element()
+            .child(self.subagent_thumb_hit(id, handle));
+        if let Some(selection) = selection {
+            if let Some(menu) = selection.state.borrow().menu.clone() {
+                shell = shell.child(text_selection_menu(
+                    &menu,
+                    selection.state.clone(),
+                    theme,
+                    DOCK_MENU_IDS,
+                ));
+            }
+        }
+        shell.into_any_element()
     }
 
     fn jump_subagent_to_end(&mut self, cx: &mut Context<Self>) {
@@ -809,10 +900,97 @@ fn subagent_code_sites(
     sites
 }
 
+/// One leaf's painted rows: its messages (markdown text, tool cards) and its
+/// final answer. Each row is bracketed by the dock's own text scope, so its
+/// text leaves register with the dock's selection state and a drag can run
+/// from prose into a tool card. The scroll shell, the wheel and the thumb stay
+/// with the pane (D4).
+fn dock_message_rows(
+    messages: &[TranscriptMessage],
+    final_output: Option<&str>,
+    truncated: bool,
+    theme: Theme,
+    expanded: ExpandedBlocks,
+    copied: CopiedSections,
+    selection: Option<&SubagentSelectionUi>,
+) -> Vec<AnyElement> {
+    if let Some(selection) = selection {
+        selection.refresh(messages, final_output);
+    }
+    let mut rows = Vec::new();
+    if truncated {
+        rows.push(
+            div()
+                .w_full()
+                .text_size(TextSize::XSmall.px(&theme))
+                .text_color(theme.text_muted)
+                .child(tr!("subagent.truncated"))
+                .into_any_element(),
+        );
+    }
+    for (index, message) in messages.iter().enumerate() {
+        let _scope = selection.map(|selection| selection.enter(index));
+        rows.push(subagent_message(
+            messages,
+            index,
+            message,
+            theme,
+            expanded.clone(),
+            copied.clone(),
+        ));
+    }
+    if let Some(final_output) = final_output {
+        // The final answer paints at the index `dock_copy_texts` gives it, so
+        // "Copy Message" over its text returns that answer.
+        let _scope = selection.map(|selection| selection.enter(messages.len()));
+        rows.push(
+            div()
+                .w_full()
+                .mt(DynamicSpacing::Base08.px(&theme))
+                .pt(DynamicSpacing::Base08.px(&theme))
+                .border_t_1()
+                .border_color(theme.border)
+                .child(transcript_view::render_subagent_markdown(
+                    final_output,
+                    messages.len(),
+                    theme,
+                    expanded,
+                    copied,
+                ))
+                .into_any_element(),
+        );
+    }
+    rows
+}
+
+/// The dock's drag-select, link and right-click handlers, on a transparent
+/// canvas over the body: the protocol the transcript panel installs, bound to
+/// the dock's own state and copy source.
+fn dock_selection_layer(selection: &SubagentSelectionUi) -> AnyElement {
+    let state = selection.state.clone();
+    let message_text = selection.message_text();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, _| {
+            register_text_selection(
+                state.clone(),
+                message_text.clone(),
+                bounds,
+                hitbox,
+                window,
+            );
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+    .into_any_element()
+}
+
 fn subagent_message(
-    messages: &[crate::subagent_status::TranscriptMessage],
+    messages: &[TranscriptMessage],
     index: usize,
-    message: &crate::subagent_status::TranscriptMessage,
+    message: &TranscriptMessage,
     theme: Theme,
     expanded: ExpandedBlocks,
     copied: CopiedSections,
@@ -829,48 +1007,25 @@ fn subagent_message(
                 .clone()
                 .filter(|name| !name.is_empty())
                 .unwrap_or_default();
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(DynamicSpacing::Base02.px(&theme))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if pending {
-                            theme.accent_text
-                        } else {
-                            theme.text_secondary
-                        })
-                        .child(name),
-                )
-                .children((!message.text.trim().is_empty()).then(|| {
-                    div()
-                        .truncate()
-                        .text_size(TextSize::Small.px(&theme))
-                        .text_color(theme.text_muted)
-                        .child(message.text.clone())
-                }))
-                .into_any_element()
+            transcript_view::render_dock_tool_card(
+                &name,
+                &message.text,
+                pending,
+                message.is_error,
+                (index, 0),
+                theme,
+            )
         }
-        MessageKind::ToolResult => div()
-            .w_full()
-            .pl(DynamicSpacing::Base12.px(&theme))
-            .text_size(TextSize::Small.px(&theme))
-            .text_color(if message.is_error {
-                theme.error
-            } else {
-                theme.text_secondary
-            })
-            .whitespace_normal()
-            .child(message.text.clone())
-            .into_any_element(),
+        MessageKind::ToolResult => transcript_view::render_dock_tool_output(
+            &message.text,
+            message.is_error,
+            (index, 0),
+            theme,
+        ),
     }
 }
 
-fn tool_call_pending(messages: &[crate::subagent_status::TranscriptMessage], index: usize) -> bool {
+fn tool_call_pending(messages: &[TranscriptMessage], index: usize) -> bool {
     let name = messages[index].name.as_deref();
     !messages[index + 1..]
         .iter()
@@ -972,7 +1127,39 @@ fn overlay_thumb(handle: &ScrollHandle, color: gpui::Hsla) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{dragged_offset, thumb_contains, thumb_rect};
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
+
+    use super::{
+        SubagentSelectionUi,
+        dock_message_rows,
+        dock_selection_layer,
+        dragged_offset,
+        thumb_contains,
+        thumb_rect,
+    };
+    use crate::subagent_status::{MessageKind, TranscriptMessage};
+    use crate::theme;
+    use crate::theme::tokens::DynamicSpacing;
+    use crate::transcript_view::{TextSelection, TextSelectionState};
+    use gpui::{Context, MouseButton, Render, Window, div, point, prelude::*, px, size};
+
+    #[test]
+    fn a_dock_tool_snapshot_carries_only_the_text_level_facts() {
+        let tool = crate::transcript_view::dock_tool_snapshot("bash", true);
+        assert_eq!(tool.name, "bash");
+        assert!(tool.failed);
+        // The dock has no args/output JSON, no diff counts, no facts: the
+        // shared chrome must never invent a detail from absent data.
+        assert!(tool.args.is_none());
+        assert!(tool.output.is_none());
+        assert_eq!(tool.added, 0);
+        assert_eq!(tool.removed, 0);
+        assert_eq!(tool.facts, crate::transcript::ToolFacts::default());
+        let settled = crate::transcript_view::dock_tool_snapshot("read", false);
+        assert!(!settled.failed);
+    }
 
     #[test]
     fn a_thumb_appears_only_when_the_content_overflows() {
@@ -1001,5 +1188,172 @@ mod tests {
         let back = dragged_offset(end, -travel, viewport, max_scroll).unwrap();
         assert!(back.abs() < 0.01);
         assert!(!thumb_contains(10., viewport, 0., 0., 40.));
+    }
+
+    /// The dock paints its own selection state: markdown, tool-card text and
+    /// the final answer all register there (D4 — never the transcript's), a
+    /// drag across them copies their text, and "Copy Message" resolves the
+    /// dock's own `TranscriptMessage` window.
+    #[gpui::test]
+    fn the_dock_selects_and_copies_its_own_text(cx: &mut gpui::TestAppContext) {
+        struct DockProbe {
+            messages: Vec<TranscriptMessage>,
+            final_output: Option<String>,
+            selection: SubagentSelectionUi,
+        }
+
+        impl Render for DockProbe {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let theme = *theme::get(cx);
+                div()
+                    .relative()
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .gap(DynamicSpacing::Base08.px(&theme))
+                    .p(DynamicSpacing::Base12.px(&theme))
+                    .children(dock_message_rows(
+                        &self.messages,
+                        self.final_output.as_deref(),
+                        false,
+                        theme,
+                        Rc::new(RefCell::new(HashSet::new())),
+                        Rc::new(RefCell::new(HashMap::new())),
+                        Some(&self.selection),
+                    ))
+                    .child(dock_selection_layer(&self.selection))
+            }
+        }
+
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let messages = vec![
+            TranscriptMessage {
+                role: "assistant".into(),
+                kind: MessageKind::Text,
+                text: "Reading the parser next.".into(),
+                name: None,
+                is_error: false,
+            },
+            TranscriptMessage {
+                role: "assistant".into(),
+                kind: MessageKind::ToolCall,
+                text: "cargo test -p orbit-pi".into(),
+                name: Some("bash".into()),
+                is_error: false,
+            },
+            TranscriptMessage {
+                role: "tool".into(),
+                kind: MessageKind::ToolResult,
+                text: "running 42 tests".into(),
+                name: Some("bash".into()),
+                is_error: false,
+            },
+        ];
+        let final_output = "done: 42 passed";
+        // The transcript's cell, to prove the dock never paints into it.
+        let transcript: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let selection = SubagentSelectionUi::new("leaf-1".to_string());
+        let state = selection.state.clone();
+        let view = cx.update(|_, cx| {
+            cx.new(|_| DockProbe {
+                messages,
+                final_output: Some(final_output.to_string()),
+                selection,
+            })
+        });
+        let paint = |cx: &mut gpui::VisualTestContext| {
+            let view = view.clone();
+            cx.draw(
+                point(px(0.), px(0.)),
+                size(px(700.), px(900.)),
+                move |_, _| view.clone().into_any_element(),
+            );
+        };
+        paint(cx);
+
+        let blocks = state.borrow();
+        let texts: Vec<String> = blocks
+            .blocks
+            .iter()
+            .map(|block| block.text.to_string())
+            .collect();
+        assert!(
+            texts.iter().any(|text| text.contains("Reading the parser next.")),
+            "dock markdown is selectable: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text == "cargo test -p orbit-pi"),
+            "the tool card's body is selectable: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text == "running 42 tests"),
+            "the tool result is selectable: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("done: 42 passed")),
+            "the final answer is selectable: {texts:?}"
+        );
+        assert!(
+            transcript.borrow().blocks.is_empty(),
+            "the dock registers nothing with the transcript's selection state"
+        );
+        let prose = blocks
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("Reading the parser next."))
+            .map(|block| block.bounds)
+            .unwrap();
+        let result = blocks
+            .blocks
+            .iter()
+            .find(|block| block.text.as_ref() == "running 42 tests")
+            .map(|block| block.bounds)
+            .unwrap();
+        let answer = blocks
+            .blocks
+            .iter()
+            .find(|block| block.text.contains("done: 42 passed"))
+            .map(|block| block.bounds)
+            .unwrap();
+        drop(blocks);
+
+        // One drag from the markdown into the tool result: dock text copies
+        // across blocks, the way the transcript's does.
+        let start = point(prose.left() + px(2.), prose.top() + px(6.));
+        let end = point(result.right(), result.top() + px(6.));
+        cx.simulate_mouse_down(start, MouseButton::Left, gpui::Modifiers::none());
+        paint(cx);
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), gpui::Modifiers::none());
+        paint(cx);
+        cx.simulate_mouse_up(end, MouseButton::Left, gpui::Modifiers::none());
+        assert_eq!(
+            state.borrow().selected_text().as_deref(),
+            Some("Reading the parser next.\ncargo test -p orbit-pi\nrunning 42 tests"),
+            "a drag across dock rows copies them in visual order"
+        );
+
+        // "Copy Message" resolves the dock's message window, not the
+        // transcript's: the result row and then the final answer. Each press
+        // gets a paint first — the handlers live on the painted frame, and the
+        // previous release already refreshed the window.
+        let over_result = point(result.left() + px(2.), result.top() + px(6.));
+        paint(cx);
+        cx.simulate_mouse_down(over_result, MouseButton::Right, gpui::Modifiers::none());
+        cx.simulate_mouse_up(over_result, MouseButton::Right, gpui::Modifiers::none());
+        let menu = state.borrow().menu.clone().expect("right-click opens the dock menu");
+        assert_eq!(menu.message_text, "running 42 tests");
+
+        let over_answer = point(answer.left() + px(2.), answer.top() + px(6.));
+        paint(cx);
+        cx.simulate_mouse_down(over_answer, MouseButton::Right, gpui::Modifiers::none());
+        cx.simulate_mouse_up(over_answer, MouseButton::Right, gpui::Modifiers::none());
+        let menu = state.borrow().menu.clone().expect("the menu follows the press");
+        assert_eq!(menu.message_text, final_output);
+        assert!(
+            transcript.borrow().menu.is_none(),
+            "the transcript's menu is untouched by a dock right-click"
+        );
     }
 }
