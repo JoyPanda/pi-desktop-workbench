@@ -34,3 +34,21 @@ is compatible; it is not. A bump is its own migration project, never a routine
 Nothing else is forked. ClearType comes from upstream unchanged: the shaders,
 the `SubpixelSprite` batch, and the DirectWrite rasterization are byte-identical
 to 0.3.3 and must not be re-patched here.
+
+## ClearType invariants the transparent clear depends on (fork audit 2026-11-30)
+
+The transparent clear is safe for subpixel text only while both hold:
+
+1. **The window stays `WindowBackgroundAppearance::Opaque`**
+   (`crates/orbit-pi/src/main_window.rs`). The subpixel pipeline blends glyphs
+   with dual-source blending (`SRC1_COLOR` / `INV_SRC1_COLOR`) and masks alpha
+   writes, so glyph RGB blends against the opaque destination already in the
+   framebuffer — the app's background quad — never against the clear.
+2. **`gpui_component::Root` keeps a full-window opaque background**
+   (`root.rs` paints `.bg(theme.background).size_full()` before any text). Every
+   glyph then sits on an opaque quad; the transparent clear is fully covered
+   in-frame. Subpixel text over a region with no opaque quad would fringe
+   against transparency — a pre-existing GPUI constraint, not introduced here.
+
+If either invariant changes, re-verify ClearType on Windows before merging
+(the owner's D10 regression covers it empirically).

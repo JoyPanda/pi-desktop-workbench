@@ -604,6 +604,22 @@ impl Render for OrbitApp {
             // press (see `main_window::suppress_native_text_selection`). The
             // app's capture handlers register after `Root`'s layer, so this
             // runs after the layer's own capture pass and before its bubble.
+            //
+            // INVARIANT (fork audit 2026-11-30): this suppression is fragile by
+            // construction and lives on paint/registration order —
+            // `TextSelectionLayer` must paint BEFORE the app view (Root paints
+            // `.child(layer).child(view)`), and its suppression RESET must stay
+            // in the CAPTURE phase. Capture runs in registration order
+            // (reset → set); bubble runs reverse, so the layer's bubble check
+            // sees the flag set. Any upstream change that moves the reset to
+            // bubble, paints the layer after the child, or adds a second reset
+            // re-enables native selection SILENTLY (no compile error).
+            // gpui-component 0.6.0 Root has no layer opt-out, so this hatch is
+            // the least-fork option; the tripwire is
+            // `root_native_selection_stays_inert_while_the_app_owns_selection`
+            // (main_window.rs), which has a live control arm and fails if the
+            // ordering breaks. Revisit if a future gpui-component offers an
+            // opt-out.
             .capture_any_mouse_down(|_, _, cx| {
                 crate::main_window::suppress_native_text_selection(cx)
             })

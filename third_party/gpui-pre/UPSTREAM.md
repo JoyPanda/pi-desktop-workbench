@@ -60,14 +60,34 @@ byte-identical to the published crate.
 4. **`src/window.rs`, `Window::dispatch_event` — the modality refresh runs after
    the event is dispatched.** Upstream marks the window dirty the moment the
    input modality changes (keyboard ⇄ mouse, for focus-visible styling and
-   hover suppression) and *before* dispatching, and
-   `dispatch_key_event`/`dispatch_mouse_event` begin by drawing a dirty window.
-   That draw installs the window root's frame before the dispatch reads it — the
-   correct thing for the app, whose root view is the surface, but it discards the
-   frame of an element a test painted with `VisualTestContext::draw` (the probe
-   is not part of the root), so the focused node is gone and the key is dropped.
-   Modality only affects paint, so the dirty mark now happens after the dispatch:
-   the same frame is painted either way, just not in the middle of a dispatch.
+   hover suppression) and *before* dispatching. `dispatch_key_event` opens by
+   drawing a dirty window (`dispatch_mouse_event` does not draw — it opens with
+   `hit_test`). That draw installs the window root's frame before the dispatch
+   reads it — the correct thing for the app, whose root view is the surface, but
+   it discards the frame of an element a test painted with
+   `VisualTestContext::draw` (the probe is not part of the root), so the focused
+   node is gone and the key is dropped.
+
+   The modality *value* is still assigned pre-dispatch in both versions, so
+   every dispatch-time read of it (including `HitboxId::is_hovered`, which
+   modality gates) is unchanged; the fork removes only the forced synchronous
+   draw, not any dispatch-time read. Production behavior is preserved: key
+   routing reads the dispatch tree + focus (neither depends on hover-modality),
+   the focus-visible ring paints on the next frame (≤1 frame, coalesced —
+   arguably cleaner than upstream's intermediate ring-at-old-focus frame), and
+   nested dispatch is *safer* (`dispatch_mouse_event` `mem::take`s
+   `mouse_listeners` and restores them; a mid-mouse-dispatch key draw would
+   rebuild them and be clobbered by the restore — the fork makes that draw less
+   likely). Gating regression: `composer::geometry_tests::arrow_keys_move_the_caret`
+   and the probe-harness keystroke family.
+
+   Verification note (fork audit 2026-11-30): this hunk alone does NOT eliminate
+   the first-key probe-frame replacement — `VisualTestContext::draw` itself calls
+   `window.refresh()`, leaving the window dirty, so the first key's pre-dispatch
+   draw still fires from the probe's own dirty mark. The harness's
+   repaint-before-each-press (`test_harness::type_keys`) plus hunk 5 are what keep
+   probes alive across a batch; this hunk removes the modality-triggered draw on
+   top of that.
 5. **`src/app/test_context.rs`, `VisualTestContext::draw` — no arena clear.** The
    arena moved from a thread-local (`gpui` 0.2.2, cleared by the next
    `Window::draw`) into the `App`, and upstream now clears it at the end of the
