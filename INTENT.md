@@ -414,6 +414,49 @@ asks first; deleting a session already confirms and stops its parked process. Su
 or removing a project with a run in flight asks first; deleting a session already confirms and
 stops its parked process. Supersedes the "launch session still spawns in place" and eager
 Settings-restart wording in D16.
+
+### D19 — The transcript is an append-only log; compaction is a model-side mutation
+
+**Choice:** the transcript is built from session entries projected along the branch
+(`leafId → parentId`) with **no** `firstKeptEntryId` cut, so everything that ever happened stays
+there. `get_entries` (already spoken for fork points and quota snapshots) feeds a live session and
+the `.jsonl` feeds a cold one and backfills pages; `get_messages` is demoted from "the rebuild
+source" to "never a rebuild source". A compaction appends **one boundary line** —
+`Compacted <N> entries · <tokens> tokens ▸ summary` (<duration> only when client-measured live,
+never on reload) — inserted at the row carrying `firstKeptEntryId` (its semantic position, not the
+`compaction` entry's file position, which sits after the kept span). `N` counts **entries**, not
+messages and not turns: one autonomous run can be 396 assistant messages under a single prompt,
+and the real session behind this decision reads 866 entries / 834 messages / 12 rows. Every
+rebuild site (`runtime.rs:407`, `session.rs:1318`, `events.rs:1693/1760/2151`, `app.rs:437`)
+installs the entries payload, and `deliver_resume_prompt` / `deliver_pending_compact` re-point at
+that reply. Pre-compaction rows keep their ordinary rendering: no dimming, no badges,
+no collapse-by-default. The trust signal lives in the context-ring breakdown as a "summarized
+earlier" legend line (the currently effective compaction's `tokensBefore`, outside the ring's
+sum), not in the log. `context_edit`
+entries never remove rows. Full spec, phases and rejected alternatives:
+`docs/plans/transcript-full-history.md`.
+
+**Rationale:** pi never deletes the entry — one `compaction` line is appended and the file is
+rewritten only to create, migrate or fork it — so dropping rows in the UI hides data the user
+still owns. Rebuilding from `get_messages` also gives the app two disagreeing data sources: a cold
+session previews from disk (history present, no boundary card) and then appears to shrink when the
+projection lands. Every comparable product keeps its visible transcript append-only and the
+mutation of the model's context invisible (Codex appends `• Context compacted` and never clears;
+Cursor: "the visible chat transcript doesn't change"; Claude Code keeps scrollback), and none
+dims past rows — dimming a log lies about what happened, and row-level dimming cannot even be
+truthful next to `context_edit`. The goal is traceability ("look back and find what happened"), a
+different question from "what does the model still remember"; the latter is an inspector's job.
+
+**Consequence:** the compaction summary becomes expandable under a one-line boundary rather than a
+card (it is the model's memory of the span, not the user's record). Find must reach tool arguments
+and tool output, and a hit inside a collapsed card expands it. History is paged from the tail with
+an explicit "earlier history" row rather than truncated; that row doubles as the escape hatch
+(reveal the `.jsonl`, copy its path, export markdown), because an omission must never be silent.
+Supersedes the "successful `compaction_end` re-reads `get_messages` so the live chat adopts pi's
+compacted projection" wording in the implementation status below. Live rows keep coming from the
+`message_*` events; `get_messages` survives only as pi's own answer to "what does the model see
+right now", which is the inspector's question, not the transcript's.
+
 ## The feature parity contract
 
 Everything below must behave identically in the GPUI app (against the pi CLI) as it does in the
@@ -677,7 +720,19 @@ cards ("Compaction — Compacted from N tokens", click to expand the summary
 markdown) instead of being filtered out, and a successful `compaction_end`
 re-reads `get_messages` so the live chat adopts pi's compacted projection
 (summary + kept entries) instead of holding the pre-compaction history until
-the session is reopened.
+the session is reopened. **Superseded by D19 (phase 1 shipped, phases 2–3 open):**
+the transcript is now built from branch-projected entries — `get_entries` on
+every resume/switch/adopt (the reply is recognised by command id, since the
+quota poll and the footer fork ask for the same command), the `.jsonl` for the
+cold preview — so a compaction inserts its boundary row *before* the kept span
+(`firstKeptEntryId`) and the summarized rows stay; `get_messages` rebuilds
+nothing any more, and the compaction event no longer re-reads it. Mid-list
+inserts splice the scroller and shift every row-indexed fold/tool/hover key
+instead of clearing them. Still open (D19's consequences, not shipped): the
+one-line boundary with the summary behind a click, paging from the tail with its
+"earlier history" row and escape hatch, find over tool arguments/output, date
+separators, and the inspector's "summarized earlier" line. See
+`docs/plans/transcript-full-history.md`.
 
 Extension notices are visible in the transcript: a pi `custom` message with
 `display: true` (a plugin's injected plan summary, say) renders as a notice card

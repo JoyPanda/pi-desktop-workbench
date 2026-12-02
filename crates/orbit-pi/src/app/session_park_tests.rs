@@ -273,6 +273,7 @@ fn shortcut_switch_to_a_warm_session_keeps_the_running_process(cx: &mut gpui::Te
                     startup_model_pinned: false,
                     pending: std::collections::VecDeque::new(),
                     resume_prompt: None,
+                    pending_transcript_entries: None,
                 },
             );
 
@@ -371,6 +372,7 @@ while IFS= read -r line; do :; done
                     startup_model_pinned: false,
                     pending: std::collections::VecDeque::new(),
                     resume_prompt: None,
+                    pending_transcript_entries: None,
                 },
             );
             app.switch_to_session(target_session.clone(), true, cx);
@@ -539,6 +541,7 @@ fn cross_workspace_switch_back_resumes_the_running_session(cx: &mut gpui::TestAp
                     startup_model_pinned: false,
                     pending: std::collections::VecDeque::new(),
                     resume_prompt: None,
+                    pending_transcript_entries: None,
                 },
             );
 
@@ -717,6 +720,7 @@ fn queued_messages_survive_a_switch_away_and_back(cx: &mut gpui::TestAppContext)
                     startup_model_pinned: false,
                     pending: std::collections::VecDeque::new(),
                     resume_prompt: None,
+                    pending_transcript_entries: None,
                 },
             );
 
@@ -809,6 +813,7 @@ while IFS= read -r line; do :; done
                     startup_model_pinned: false,
                     pending: std::collections::VecDeque::new(),
                     resume_prompt: None,
+                    pending_transcript_entries: None,
                 },
             );
             app.switch_to_session(target_session.clone(), true, cx);
@@ -979,7 +984,8 @@ fn parked_shell(client: PiClient, stamp: u64) -> ParkedSession {
         discard: false,
         startup_model_pinned: false,
         pending: std::collections::VecDeque::new(),
-                    resume_prompt: None,
+        resume_prompt: None,
+        pending_transcript_entries: None,
     }
 }
 

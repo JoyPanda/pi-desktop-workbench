@@ -92,22 +92,86 @@ fn compact_on_a_cold_session_starts_pi_and_runs_when_it_loads(cx: &mut gpui::Tes
         });
     });
 
-    // The snapshot lands: now there is a transcript to compact.
+    // The transcript lands (entries, not pi's trimmed projection): now there is
+    // something to compact.
     cx.update(|_, cx| {
         app.update(cx, |app, cx| {
+            let id = app
+                .pending_transcript_entries
+                .clone()
+                .expect("the handshake asked for the transcript");
             let mut refresh_sessions = false;
             app.on_response(
-                "get_messages",
+                "get_entries",
                 true,
-                Some(&serde_json::json!({ "messages": [] })),
+                Some(&serde_json::json!({ "entries": [], "leafId": null })),
                 None,
-                "messages-1",
+                &id,
                 &mut refresh_sessions,
                 cx,
             );
-            assert!(app.pending_compact.is_none(), "the snapshot delivered it");
+            assert!(app.pending_transcript_entries.is_none());
+            assert!(app.pending_compact.is_none(), "the transcript delivered it");
             assert!(app.is_compacting, "and pi was asked to compact");
             assert!(app.sent_commands.iter().any(|label| label == "compact"));
+            app.drop_client();
+        });
+    });
+}
+
+/// The handshake installs the log, not pi's compaction-cut projection: rows
+/// above the boundary stay, and the boundary sits where the kept span begins.
+/// This is the case that used to make a reopened compacted session look shorter
+/// than the file it was read from.
+#[gpui::test]
+fn a_resumed_session_keeps_the_history_pi_compacted_away(cx: &mut gpui::TestAppContext) {
+    let fake = FakePi::start("resume-after-compact");
+    prepare(cx);
+    let cx = cx.add_empty_window();
+    let app = cold_app(cx, &fake, "resume-after-compact.jsonl");
+
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            // The handshake a send performs once its process is up.
+            app.client = Some(spawn_client(&fake, &std::env::temp_dir()));
+            app.begin_resumed_session(cx);
+            let id = app
+                .pending_transcript_entries
+                .clone()
+                .expect("resumed sessions ask for entries");
+
+            let mut refresh_sessions = false;
+            app.on_response(
+                "get_entries",
+                true,
+                Some(&serde_json::json!({
+                    "leafId": "u3",
+                    "entries": [
+                        {"type":"message","id":"u1","parentId":null,
+                         "message":{"role":"user","content":"old prompt"}},
+                        {"type":"message","id":"a1","parentId":"u1",
+                         "message":{"role":"assistant","content":[{"type":"text","text":"old answer"}]}},
+                        {"type":"message","id":"u2","parentId":"a1",
+                         "message":{"role":"user","content":"kept prompt"}},
+                        {"type":"compaction","id":"c1","parentId":"u2",
+                         "summary":"earlier work","firstKeptEntryId":"u2","tokensBefore":553481},
+                        {"type":"message","id":"u3","parentId":"c1",
+                         "message":{"role":"user","content":"after"}}
+                    ]
+                })),
+                None,
+                &id,
+                &mut refresh_sessions,
+                cx,
+            );
+
+            let rows = app.transcript.message_count();
+            assert_eq!(rows, 5, "history + boundary + kept rows, nothing dropped");
+            assert_eq!(app.transcript.row_text(0).as_deref(), Some("old prompt"));
+            assert_eq!(app.transcript.row_text(1).as_deref(), Some("old answer"));
+            assert!(app.transcript.is_summary(2), "the boundary, in place");
+            assert_eq!(app.transcript.row_text(3).as_deref(), Some("kept prompt"));
+            assert_eq!(app.transcript.row_text(4).as_deref(), Some("after"));
             app.drop_client();
         });
     });
@@ -178,20 +242,28 @@ fn a_failed_load_drops_the_owed_compaction(cx: &mut gpui::TestAppContext) {
             app.admit_spawned_client(ticket, Ok(client), cx);
             assert!(app.pending_compact.is_some());
 
+            let id = app
+                .pending_transcript_entries
+                .clone()
+                .expect("the handshake asked for the transcript");
             let mut refresh_sessions = false;
             app.on_response(
-                "get_messages",
+                "get_entries",
                 false,
                 None,
                 Some("no such session file"),
-                "messages-1",
+                &id,
                 &mut refresh_sessions,
                 cx,
             );
 
             assert!(
+                app.pending_transcript_entries.is_none(),
+                "the failed request is retired, not retried forever"
+            );
+            assert!(
                 app.pending_compact.is_none(),
-                "a snapshot that never lands delivers nothing"
+                "a transcript that never lands delivers nothing"
             );
             assert!(!app.is_compacting, "the card is not stuck on Compacting");
             app.drop_client();
@@ -220,20 +292,30 @@ fn a_snapshot_for_another_session_does_not_deliver_it(cx: &mut gpui::TestAppCont
             app.current_session_path = Some(session_file("cold-compact-copy.jsonl"));
 
             let mut refresh_sessions = false;
+            // The request the boot queued, answered for the *copy*: same wire
+            // command, different session, so it must not install here.
+            let id = app
+                .pending_transcript_entries
+                .clone()
+                .expect("the handshake asked for the transcript");
             app.on_response(
-                "get_messages",
+                "get_entries",
                 true,
-                Some(&serde_json::json!({ "messages": [] })),
+                Some(&serde_json::json!({ "entries": [], "leafId": null })),
                 None,
-                "messages-1",
+                "another-request",
                 &mut refresh_sessions,
                 cx,
             );
-
+            assert!(
+                app.transcript.is_empty(),
+                "a reply this app did not ask for installs nothing"
+            );
             assert!(
                 app.pending_compact.is_some(),
-                "the copy's snapshot is not the session that was clicked"
+                "the copy's transcript is not the session that was clicked"
             );
+            assert_ne!(id, "another-request", "the pending request is still owed");
             assert!(
                 !app.sent_commands.iter().any(|label| label == "compact"),
                 "the wrong conversation must not be compacted"

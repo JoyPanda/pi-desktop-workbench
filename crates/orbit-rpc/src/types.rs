@@ -251,6 +251,13 @@ pub enum Event {
     QueueUpdate {
         value: Value,
     },
+    /// pi appended one session entry. The payload wraps the entry under
+    /// `entry`; it is the only live source of entry ids, which the transcript
+    /// needs to place a compaction boundary at the row it kept, and the only
+    /// event a branch summary arrives on.
+    EntryAppended {
+        value: Value,
+    },
     CompactionStart {
         value: Value,
     },
@@ -984,6 +991,7 @@ impl Event {
             "tool_execution_end" => Event::ToolExecutionEnd { value },
             "bash_execution_update" => Event::BashExecutionUpdate { value },
             "queue_update" => Event::QueueUpdate { value },
+            "entry_appended" => Event::EntryAppended { value },
             "compaction_start" => Event::CompactionStart { value },
             "compaction_end" => Event::CompactionEnd { value },
             "auto_retry_start" => Event::AutoRetryStart { value },
@@ -1663,6 +1671,22 @@ mod tests {
     fn tolerates_unknown_events() {
         let ev = Event::parse_line(r#"{"type":"brand_new_shape","thing":1}"#);
         assert!(matches!(ev, Event::Unknown(_)));
+    }
+
+    /// `entry_appended` is the live source of entry ids; a compaction boundary
+    /// is placed by the id it kept, so the wrapper must survive parsing intact.
+    #[test]
+    fn entry_appended_keeps_the_entry_verbatim() {
+        let line = r#"{"type":"entry_appended","entry":{"type":"compaction","id":"e9","firstKeptEntryId":"u7","tokensBefore":553481,"summary":"earlier work"}}"#;
+        let Event::EntryAppended { value } = Event::parse_line(line) else {
+            panic!(
+                "entry_appended must parse, got {:?}",
+                Event::parse_line(line)
+            );
+        };
+        assert_eq!(value["entry"]["id"], "e9");
+        assert_eq!(value["entry"]["firstKeptEntryId"], "u7");
+        assert_eq!(value["entry"]["tokensBefore"], 553481);
     }
 
     #[test]

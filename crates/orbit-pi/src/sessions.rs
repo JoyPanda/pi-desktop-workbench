@@ -836,13 +836,29 @@ pub fn cold_summary(path: &Path) -> ColdSummary {
     }
 }
 /// Build a `get_messages`-shaped payload (`{"messages":[…]}`) from a session
-/// file's message entries. Lets the transcript render an old session straight
-/// from disk — before pi has booted and answered `switch_session` — so
-/// switching to a cold session is instant. `None` on a read failure; the
-/// authoritative `get_messages` snapshot replaces it moments later.
+/// file's **branch**, without pi's compaction cut: every message the file holds
+/// stays, and each `compaction` entry becomes its boundary row placed before
+/// the first entry it kept (`firstKeptEntryId`) rather than at its own append
+/// position — the kept span is appended *before* the compaction line, so the
+/// file position would claim the kept rows were summarized.
+///
+/// Every emitted row carries its `entryId`, which is how the transcript knows
+/// which row a later boundary belongs in front of. Lets an old session render
+/// straight from disk — before pi has booted — with the same rows a live
+/// process produces (D19). `None` on a read failure.
 pub fn read_messages_payload(path: &Path) -> Option<Value> {
+    let (entries, _leaf) = read_branch_entries(path)?;
+    Some(entries_to_payload(&entries))
+}
+
+/// The entries on the session's active branch, in append order, plus the leaf
+/// id. pi's file is append-only, so the leaf is the last entry and walking
+/// `parentId` back to the root gives the branch the transcript shows — an
+/// abandoned `/tree` branch and anything a fork left behind stay off it.
+/// `None` on a read failure.
+pub fn read_branch_entries(path: &Path) -> Option<(Vec<Value>, String)> {
     let file = fs::File::open(path).ok()?;
-    let mut messages = Vec::new();
+    let mut entries = Vec::new();
     for line in BufReader::new(file).lines() {
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
@@ -851,13 +867,233 @@ pub fn read_messages_payload(path: &Path) -> Option<Value> {
         let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
             continue;
         };
-        if value.get("type").and_then(Value::as_str) == Some("message") {
-            if let Some(message) = value.get("message") {
-                messages.push(message.clone());
-            }
+        // The header line is metadata, not a branch entry.
+        if value.get("type").and_then(Value::as_str) == Some("session") {
+            continue;
+        }
+        entries.push(value);
+    }
+    let leaf = entries
+        .iter()
+        .filter_map(|entry| entry.get("id").and_then(Value::as_str))
+        .next_back()
+        .unwrap_or_default()
+        .to_string();
+    let branch = branch_entries(&entries, &leaf);
+    Some((branch, leaf))
+}
+
+/// The entries on `leaf`'s branch, in append order.
+///
+/// pi's session is a tree; only one path from the leaf to the root is the
+/// conversation on screen. An abandoned `/tree` arm and anything a fork left
+/// behind are real entries with no place in the log — `/tree` is where those
+/// live.
+///
+/// A file with no chain at all (a fixture, a pre-v3 session) keeps append
+/// order: the order it was written beats dropping the history.
+pub fn branch_entries(entries: &[Value], leaf: &str) -> Vec<Value> {
+    let chained = entries.iter().all(|entry| entry.get("id").is_some())
+        && entries.iter().any(|entry| {
+            entry
+                .get("parentId")
+                .and_then(Value::as_str)
+                .is_some_and(|parent| !parent.is_empty())
+        });
+    if !chained {
+        return entries.to_vec();
+    }
+    let mut by_id = std::collections::HashMap::new();
+    for entry in entries {
+        if let Some(id) = entry.get("id").and_then(Value::as_str) {
+            by_id.insert(id.to_string(), entry);
         }
     }
-    Some(serde_json::json!({ "messages": messages }))
+    let mut branch = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut cursor = leaf.to_string();
+    while !cursor.is_empty() && seen.insert(cursor.clone()) {
+        let Some(entry) = by_id.get(&cursor) else {
+            break;
+        };
+        branch.push((*entry).clone());
+        cursor = entry
+            .get("parentId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+    }
+    branch.reverse();
+    if branch.is_empty() {
+        entries.to_vec()
+    } else {
+        branch
+    }
+}
+
+/// Session entries → the row-shaped `messages` payload the transcript already
+/// knows how to load. Only conversational entries make rows; metadata stays
+/// out of the log.
+pub(crate) fn entries_to_payload(entries: &[Value]) -> Value {
+    let index_of = |id: &str| {
+        entries
+            .iter()
+            .position(|e| e.get("id").and_then(Value::as_str) == Some(id))
+    };
+    // Where each compaction's boundary belongs: in front of the entry it kept.
+    let mut boundaries: Vec<(Option<usize>, Value)> = Vec::new();
+    for entry in entries {
+        if entry.get("type").and_then(Value::as_str) != Some("compaction") {
+            continue;
+        }
+        let kept = entry
+            .get("firstKeptEntryId")
+            .and_then(Value::as_str)
+            .and_then(index_of);
+        boundaries.push((kept, entry.clone()));
+    }
+    let mut messages: Vec<Value> = Vec::new();
+    for (ix, entry) in entries.iter().enumerate() {
+        for (_, boundary) in boundaries.iter().filter(|(kept, _)| *kept == Some(ix)) {
+            messages.push(boundary_message(boundary));
+        }
+        // An id-less entry (a fixture, a truncated file) still becomes a row;
+        // it just cannot be named by a later boundary.
+        let entry_id = entry.get("id").and_then(Value::as_str);
+        let tagged = |mut message: Value| {
+            if let (Some(id), Some(object)) = (entry_id, message.as_object_mut()) {
+                object.insert("entryId".into(), Value::String(id.to_string()));
+            }
+            message
+        };
+        match entry.get("type").and_then(Value::as_str) {
+            Some("message") => {
+                if let Some(message) = entry.get("message") {
+                    messages.push(tagged(message.clone()));
+                }
+            }
+            // A displayable extension notice is a row; hidden context is not.
+            Some("custom_message")
+                if entry.get("display").and_then(Value::as_bool) == Some(true) =>
+            {
+                let mut notice = entry.clone();
+                notice["role"] = Value::String("custom".into());
+                messages.push(tagged(notice));
+            }
+            // A `/tree` branch summary keeps its own card.
+            Some("branch_summary") => {
+                let mut summary = entry.clone();
+                summary["role"] = Value::String("branchSummary".into());
+                messages.push(tagged(summary));
+            }
+            _ => {}
+        }
+    }
+    // A boundary whose kept entry is unknown (retain-none, a truncated file)
+    // lands at the tail.
+    for (_, boundary) in boundaries.iter().filter(|(kept, _)| kept.is_none()) {
+        messages.push(boundary_message(boundary));
+    }
+    serde_json::json!({ "messages": messages })
+}
+
+/// One `compaction` entry as the boundary row the transcript renders.
+fn boundary_message(entry: &Value) -> Value {
+    serde_json::json!({
+        "role": "compactionSummary",
+        "summary": entry.get("summary").cloned().unwrap_or(Value::Null),
+        "tokensBefore": entry.get("tokensBefore").cloned().unwrap_or(Value::Null),
+        "timestamp": entry.get("timestamp").cloned().unwrap_or(Value::Null),
+        "entryId": entry.get("id").cloned().unwrap_or(Value::Null),
+    })
+}
+
+#[cfg(test)]
+mod loader_tests {
+    use super::*;
+    use std::fs;
+
+    fn write_session(name: &str, body: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("orbit-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.jsonl");
+        fs::write(&path, body).unwrap();
+        (dir, path)
+    }
+
+    /// A session file is the record: the payload keeps every message the branch
+    /// holds and puts each compaction's boundary in front of the entry it kept
+    /// (`firstKeptEntryId`), not at the compaction line's own append position.
+    #[test]
+    fn session_payload_keeps_history_and_places_the_boundary() {
+        let (dir, path) = write_session(
+            "branch-entries",
+            r#"{"type":"session","id":"s","cwd":"/tmp/ws"}
+{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"old prompt"}}
+{"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"old answer"}]}}
+{"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":"kept prompt"}}
+{"type":"message","id":"a2","parentId":"u2","message":{"role":"assistant","content":[{"type":"text","text":"kept answer"}]}}
+{"type":"compaction","id":"c1","parentId":"a2","summary":"earlier work","firstKeptEntryId":"u2","tokensBefore":553481}
+{"type":"message","id":"u3","parentId":"c1","message":{"role":"user","content":"after"}}
+"#,
+        );
+
+        let (entries, leaf) = read_branch_entries(&path).expect("branch");
+        assert_eq!(
+            entries.len(),
+            6,
+            "every entry on the branch, header excluded"
+        );
+        assert_eq!(leaf, "u3");
+
+        let payload = read_messages_payload(&path).expect("payload");
+        let messages = payload["messages"].as_array().expect("messages");
+        let roles: Vec<&str> = messages
+            .iter()
+            .map(|m| m["role"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(
+            roles,
+            vec![
+                "user",
+                "assistant",
+                "compactionSummary",
+                "user",
+                "assistant",
+                "user"
+            ],
+            "the boundary sits before the kept span; history above it intact"
+        );
+        assert_eq!(messages[2]["tokensBefore"], 553_481);
+        assert_eq!(messages[2]["entryId"], "c1");
+        assert_eq!(messages[0]["entryId"], "u1");
+        assert_eq!(messages[4]["entryId"], "a2");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The branch, not the file: an abandoned `/tree` entry never reaches the
+    /// transcript, and neither does a fork's leftover.
+    #[test]
+    fn session_payload_follows_the_branch() {
+        let (dir, path) = write_session(
+            "branch-walk",
+            r#"{"type":"session","id":"s","cwd":"/tmp/ws"}
+{"type":"message","id":"u1","parentId":null,"message":{"role":"user","content":"start"}}
+{"type":"message","id":"abandoned","parentId":"u1","message":{"role":"assistant","content":[{"type":"text","text":"off-path"}]}}
+{"type":"message","id":"u2","parentId":"u1","message":{"role":"user","content":"active"}}
+"#,
+        );
+        let payload = read_messages_payload(&path).expect("payload");
+        let texts: Vec<&str> = payload["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["content"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(texts, vec!["start", "active"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 pub(crate) fn cap_chars(text: &str, max: usize) -> String {

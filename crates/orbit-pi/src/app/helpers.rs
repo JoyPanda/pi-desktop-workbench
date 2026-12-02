@@ -1469,41 +1469,32 @@ pub(crate) fn context_user_ids_from_entries(data: &serde_json::Value) -> Option<
     Some(context_user_entry_ids(entries, leaf_id))
 }
 
-/// User-message entry ids on the branch the transcript is showing.
+/// User-message entry ids on the branch the transcript is showing, in order.
 ///
-/// pi's `get_fork_messages` lists every user message in the file, including
-/// ones compaction summarized away and ones on abandoned branches. The
-/// screen follows the active leaf and, after compaction, keeps the summary
-/// plus the entries from `firstKeptEntryId` onward. Fork points have to
-/// come from that same list, or a click on a visible reply cannot be lined
-/// up with an `entryId`.
+/// The transcript is an append-only log (D19): it paints every user row on the
+/// branch, including the ones a compaction summarized away. Fork points must
+/// come from that same list, or a click on a visible reply cannot be lined up
+/// with an `entryId` — and a fork on a compacted session would always miss.
+/// Abandoned `/tree` arms stay out: they are not on the branch.
 pub(crate) fn context_user_entry_ids(entries: &[serde_json::Value], leaf_id: &str) -> Vec<String> {
     struct Node<'a> {
         id: &'a str,
         parent_id: Option<&'a str>,
         role: Option<&'a str>,
-        compaction: bool,
-        first_kept: Option<&'a str>,
     }
 
     let nodes: Vec<Node<'_>> = entries
         .iter()
         .filter_map(|entry| {
             let id = entry.get("id").and_then(serde_json::Value::as_str)?;
-            let parent_id = entry
-                .get("parentId")
-                .and_then(serde_json::Value::as_str)
-                .filter(|parent| !parent.is_empty());
-            let kind = entry.get("type").and_then(serde_json::Value::as_str);
             Some(Node {
                 id,
-                parent_id,
+                parent_id: entry
+                    .get("parentId")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|parent| !parent.is_empty()),
                 role: entry
                     .pointer("/message/role")
-                    .and_then(serde_json::Value::as_str),
-                compaction: kind == Some("compaction"),
-                first_kept: entry
-                    .get("firstKeptEntryId")
                     .and_then(serde_json::Value::as_str),
             })
         })
@@ -1531,28 +1522,7 @@ pub(crate) fn context_user_entry_ids(entries: &[serde_json::Value], leaf_id: &st
     }
     path.reverse();
 
-    let compaction_at = path.iter().rposition(|&ix| nodes[ix].compaction);
-    let context: Vec<usize> = match compaction_at {
-        None => path,
-        Some(compaction_at) => {
-            let mut context = vec![path[compaction_at]];
-            let first_kept = nodes[path[compaction_at]].first_kept;
-            let mut found_kept = false;
-            for &ix in &path[..compaction_at] {
-                if first_kept.is_some_and(|id| nodes[ix].id == id) {
-                    found_kept = true;
-                }
-                if found_kept && nodes[ix].role != Some("system") {
-                    context.push(ix);
-                }
-            }
-            context.extend_from_slice(&path[compaction_at + 1..]);
-            context
-        }
-    };
-
-    context
-        .into_iter()
+    path.into_iter()
         .filter(|ix| nodes[*ix].role == Some("user"))
         .map(|ix| nodes[ix].id.to_string())
         .collect()
@@ -1704,7 +1674,7 @@ mod tests {
     }
 
     #[test]
-    fn context_user_entry_ids_follow_the_compacted_branch() {
+    fn context_user_entry_ids_keep_the_compacted_rows() {
         let entries = serde_json::json!([
             {"type":"message","id":"u1","parentId":null,"message":{"role":"user"}},
             {"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant"}},
@@ -1720,15 +1690,22 @@ mod tests {
             {"type":"message","id":"off","parentId":"a1","message":{"role":"user"}}
         ]);
         let entries = entries.as_array().unwrap();
-        // Summarized `u1` and the abandoned `off` branch are not on screen.
-        // `u2` is the first kept prompt, then `u3` after the summary.
+        // The log keeps what the compaction summarized (D19): `u1` is still a
+        // row on screen, so it is still a fork point. Only the abandoned `off`
+        // arm is off the branch.
         assert_eq!(
             context_user_entry_ids(entries, "a3"),
-            vec!["u2".to_string(), "u3".to_string()]
+            vec!["u1".to_string(), "u2".to_string(), "u3".to_string()]
         );
         assert_eq!(
-            fork_entry_id(1, 2, &context_user_entry_ids(entries, "a3")).as_deref(),
-            Some("u3")
+            fork_entry_id(1, 3, &context_user_entry_ids(entries, "a3")).as_deref(),
+            Some("u2")
+        );
+        // A fork on a prompt that only exists above the compaction boundary
+        // must still resolve, or every click on a pre-compaction reply misses.
+        assert_eq!(
+            fork_entry_id(0, 3, &context_user_entry_ids(entries, "a3")).as_deref(),
+            Some("u1")
         );
     }
 

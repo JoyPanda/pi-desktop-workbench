@@ -401,10 +401,21 @@ impl OrbitApp {
         cx.notify();
     }
 
-    /// `get_messages`, staged choices, then state and catalogs. The prompt
-    /// waits for the snapshot. Returns whether `get_messages` was queued.
+    /// Ask pi for the session's entries: the transcript's data source (D19).
+    ///
+    /// `get_entries` is shared with the quota poll and the footer fork, so the
+    /// reply is recognised by the command id stored here — not by the label,
+    /// which every caller passes as `get_entries`.
+    pub(super) fn request_transcript_entries(&mut self) -> bool {
+        self.pending_transcript_entries =
+            self.send_tracked(CommandBody::GetEntries { since: None }, "get_entries");
+        self.pending_transcript_entries.is_some()
+    }
+
+    /// The entries, staged choices, then state and catalogs. The prompt waits
+    /// for the transcript. Returns whether that request was queued.
     pub(super) fn begin_resumed_session(&mut self, cx: &mut Context<Self>) -> bool {
-        let sent = self.send(CommandBody::GetMessages, "get_messages");
+        let sent = self.request_transcript_entries();
         self.apply_staged_choices();
         self.send(CommandBody::GetState, "get_state");
         self.refresh_catalogs();
@@ -719,6 +730,9 @@ impl OrbitApp {
         // A `get_entries` still in flight dies with its process; without this the
         // poll would stay blocked forever on a response that can never arrive.
         self.quota_entries_inflight = false;
+        // The transcript's own request died too; keeping its id would let a
+        // late reply from another process install rows here.
+        self.pending_transcript_entries = None;
     }
 
     /// Forget the bridge cursor and schedule an immediate poll. Called when
@@ -1721,7 +1735,7 @@ pub(super) enum SpawnThen {
     Prompt,
     /// Ask pi for a new session on it (the Settings credential/catalog restart).
     NewSession,
-    /// Boot it with `--session <file>`, load that file with `get_messages`,
+    /// Boot it with `--session <file>`, load that file with `get_entries`,
     /// then deliver the message that started it. This is how a session with no
     /// process (opened from the sidebar, or left cold) comes back: only a send
     /// spawns, and the process resumes the file instead of starting a new one.

@@ -653,6 +653,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
 
         // Provider-reported output wins over the char estimate.
@@ -702,6 +703,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
 
         // A single streaming step uses just its own request clock.
@@ -1185,6 +1187,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: false,
@@ -1198,6 +1201,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: true,
@@ -1211,6 +1215,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: false,
@@ -1224,6 +1229,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
         ];
         assert_eq!(active_user_index(&messages, Some(1), None), Some(0));
@@ -1246,6 +1252,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: false,
@@ -1259,6 +1266,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: true,
@@ -1272,6 +1280,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: false,
@@ -1285,6 +1294,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
         ];
         // Reader scrolled back to the first turn: the tick for turn 0 is
@@ -1729,6 +1739,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: false,
@@ -1742,6 +1753,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: true,
@@ -1755,6 +1767,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
         ];
         assert!(!starts_followup_turn(&messages, 0));
@@ -1861,6 +1874,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }
     }
 
@@ -1874,6 +1888,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }
     }
 
@@ -1893,6 +1908,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         let messages = vec![assistant_row(), notice(), user_row("next")];
         // A notice is not a user message, so it does not close the row.
@@ -1918,6 +1934,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         assert!(!assistant_row_is_earlier(
             0,
@@ -2346,6 +2363,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             ChatMessage {
                 user: true,
@@ -2359,6 +2377,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
         ]))
     }
@@ -2672,6 +2691,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         let scroller = MessageScrollerState::new(1);
         let view = cx.update(|_, cx| {
@@ -2801,6 +2821,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         // One message row + the pending tail slot, which is what
         // `Transcript::expect_reply` makes the scroller hold.
@@ -2857,6 +2878,7 @@ mod tests {
             finished_at: None,
             error: Some(error.into()),
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         let scroller = MessageScrollerState::new(messages.borrow().len());
         let view = cx.update(|_, cx| {
@@ -2921,6 +2943,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
             boundary(false, "## Goal\n\nShip the fix.", Some(150_700)),
@@ -2973,6 +2996,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
             notice("pet-inject", "[pet] 3 plans"),
@@ -3457,6 +3481,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let paint = |cx: &mut gpui::VisualTestContext, open: bool, live: bool| {
@@ -3540,6 +3565,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         });
         paint(cx, true, false);
         let fold = cx.debug_bounds("turn-fold-0").expect("worked-for fold");
@@ -3644,6 +3670,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: true,
+            entry_ids: Vec::new(),
         });
         messages.borrow_mut().push(user_row("later"));
         paint(cx, false);
@@ -3686,6 +3713,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         });
         messages.borrow_mut().push(user_row("later"));
         paint(cx, false);
@@ -3732,6 +3760,7 @@ mod tests {
                 finished_at: None,
                 error: None,
                 aborted: false,
+                entry_ids: Vec::new(),
             },
             user_row("later"),
         ]));
@@ -4147,6 +4176,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         let paint = |cx: &mut gpui::VisualTestContext, open_work: bool| {
             let scroller = MessageScrollerState::new(messages.borrow().len());
@@ -4262,6 +4292,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }]));
         let scroller = MessageScrollerState::new(messages.borrow().len());
         let view = cx.update(|_, cx| {
@@ -4628,6 +4659,7 @@ mod tests {
                     finished_at: None,
                     error: None,
                     aborted: false,
+                    entry_ids: Vec::new(),
                 },
                 ChatMessage {
                     user: true,
@@ -4641,6 +4673,7 @@ mod tests {
                     finished_at: None,
                     error: None,
                     aborted: false,
+                    entry_ids: Vec::new(),
                 },
                 ]));
             // The list paints the assistant row. The later user message is

@@ -477,11 +477,18 @@ impl OrbitApp {
                     } else if aborted {
                         self.set_status(tr!("events.compaction_aborted"));
                     } else {
-                        // Success: pi replaced the summarized span with a
-                        // compaction summary plus the kept entries. Re-read
-                        // the projection so the boundary card lands in the
-                        // transcript (and pre-compaction rows drop).
-                        self.send(CommandBody::GetMessages, "get_messages");
+                        // Success: the transcript already landed the boundary
+                        // from this event (D19) and keeps every row above it.
+                        // Re-reading `get_messages` here is what used to delete
+                        // the summarized history from the view — the projection
+                        // pi answers with is trimmed by design.
+                        //
+                        // The boundary is a MID-LIST insert, so every row index
+                        // in the app's turn clock now points one row too far
+                        // back. Re-point it the way a snapshot does, or Last
+                        // Turn's changed-files card folds in the previous turn.
+                        self.rebuild_turn_clock();
+                        self.push_turn_records(cx);
                     }
                     // Post-compaction usage is unknown until the next turn;
                     // refresh so the meter can show an empty/unknown state.
@@ -1121,7 +1128,7 @@ impl OrbitApp {
                 } => {
                     if failed_send.is_none() {
                         failed_send =
-                            parked.continue_resume(command, *success, data.as_ref());
+                            parked.continue_resume(command, *success, data.as_ref(), id);
                     }
                     if matches!(
                         command.as_str(),
@@ -1232,6 +1239,22 @@ impl OrbitApp {
             }
         }
         found
+    }
+
+    /// Install the transcript from a `get_entries` reply: the branch's entries
+    /// with pi's compaction cut **not** applied, so a compaction boundary is a
+    /// row in the log instead of the place history disappears (D19).
+    pub(super) fn apply_entries_snapshot(&mut self, data: &Value, cx: &mut Context<Self>) {
+        let Some(entries) = data.get("entries").and_then(Value::as_array) else {
+            return;
+        };
+        let leaf = data
+            .get("leafId")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let branch = crate::sessions::branch_entries(entries, leaf);
+        let payload = crate::sessions::entries_to_payload(&branch);
+        self.apply_messages_snapshot(&payload, cx);
     }
 
     /// Replace the transcript with a `get_messages`-shaped snapshot and
@@ -1350,6 +1373,28 @@ impl OrbitApp {
         // responses merge them and must not surface a stale-cursor error as a
         // user-facing banner.
         if command == "get_entries" {
+            // The transcript's own request: this reply installs the log (D19).
+            if self.pending_transcript_entries.as_deref() == Some(id) {
+                self.pending_transcript_entries = None;
+                if success {
+                    if let Some(data) = data {
+                        self.apply_entries_snapshot(data, cx);
+                        // What pi's `get_messages` used to gate.
+                        self.deliver_resume_prompt(cx);
+                        self.deliver_pending_compact(cx);
+                        self.refresh_context_stats();
+                    }
+                    return;
+                }
+                // A load that failed will never deliver what waits on it: the
+                // resumed send goes back to the composer and an owed Compact
+                // stops claiming the card.
+                self.cancel_waiting_prompt(cx);
+                self.pending_compact = None;
+                self.fail_staged(id);
+                self.on_command_failure(command, error, cx);
+                return;
+            }
             // A footer fork reads the whole tree to find the cut. That reply
             // must not move the quota cursor or clear the poll's in-flight flag.
             // A fork cancelled before this reply is the same full-tree dump.
@@ -1384,7 +1429,7 @@ impl OrbitApp {
             // process is on pi's empty startup session, not the one on screen,
             // so it goes away with the message handed back: the next send
             // starts a clean one instead of prompting the wrong session.
-            if matches!(command, "switch_session" | "get_messages")
+            if matches!(command, "switch_session")
                 && self
                     .pending_prompt
                     .as_ref()
@@ -1403,7 +1448,7 @@ impl OrbitApp {
             // A load that failed will never deliver what waits on it: an
             // owed compaction would otherwise leave the card on "Compacting…"
             // with no click handler and `compact_now` refusing forever.
-            if matches!(command, "get_messages" | "switch_session") {
+            if command == "switch_session" {
                 self.pending_compact = None;
             }
             self.fail_staged(id);
@@ -1689,15 +1734,6 @@ impl OrbitApp {
                 // check what actually came up, and ask once for the exact one.
                 self.reconcile_startup_model(data, cx);
             }
-            "get_messages" => {
-                self.apply_messages_snapshot(data, cx);
-                // A message that resumed this session was waiting for pi to
-                // load it: the snapshot replaced the transcript it sat on.
-                self.deliver_resume_prompt(cx);
-                // So was a Compact clicked while the session had no process.
-                self.deliver_pending_compact(cx);
-                self.refresh_context_stats();
-            }
             "get_available_models" => {
                 // Stamped with the process's own boot: pi reads its model
                 // files once at start, so this catalog cannot vouch for an
@@ -1755,9 +1791,9 @@ impl OrbitApp {
                     self.discard_inflight_queue_on_replace(cx);
                     self.sync_review_context(cx);
                     // Load the session *before* the slower auth/quota probes,
-                    // which would otherwise queue ahead of `get_messages` and
+                    // which would otherwise queue ahead of the transcript and
                     // push the transcript out by a network round trip.
-                    self.send(CommandBody::GetMessages, "get_messages");
+                    self.request_transcript_entries();
                     // Choices made while this session had no process go to pi now,
                     // ahead of the first prompt.
                     self.apply_staged_choices();
@@ -2148,7 +2184,7 @@ impl OrbitApp {
         }
         self.sync_review_context(cx);
         *refresh_sessions = true;
-        self.send(CommandBody::GetMessages, "get_messages");
+        self.request_transcript_entries();
         self.send(CommandBody::GetState, "get_state");
         self.refresh_catalogs();
     }

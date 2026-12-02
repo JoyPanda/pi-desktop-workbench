@@ -54,6 +54,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   banner, on both the event and the response pi sends for it: only pi knows
   that window, so a cold Compact cannot check before pi loads the file.
 
+- **A compaction no longer erases the history above it.** pi never deletes the
+  summarized entries — it appends one `compaction` line and the file keeps every
+  message — but the app rebuilt the transcript from pi's trimmed projection, so
+  compacting visibly deleted the conversation you could still read in the session
+  file, and a reopened session shrank the moment pi answered. The transcript is
+  now built from the session's own entries: every row the compaction summarized
+  stays where it was, and the boundary lands as its own card just before the first
+  entry pi kept, carrying the summary and the token count it replaced. Compaction
+  stops re-reading a snapshot altogether, so rows cannot drop mid-run either, and
+  the rows a parked process already had stay measured when the boundary arrives.
+  Fork from a reply keeps working on a compacted session, and Last Turn / Review
+  still point at the right turn after the boundary lands.
+
 ### Changed
 
 - **The subagent dock reads at the transcript's scale.** The dock no longer

@@ -366,6 +366,8 @@ struct ParkedSession {
     /// A send that resumed this file and has not been delivered yet. Leaving
     /// the page parks it with the process instead of wiping the transcript.
     resume_prompt: Option<PendingPrompt>,
+    /// The `get_entries` reply that owes this parked transcript its rows.
+    pending_transcript_entries: Option<String>,
 }
 
 impl ParkedSession {
@@ -418,7 +420,7 @@ impl ParkedSession {
     }
 
     /// Finish a resume that was parked mid-handshake. The prompt goes out only
-    /// after `get_messages` replaces the transcript. A `switch_session` reply
+    /// after the entries reply replaces the transcript. A `switch_session` reply
     /// still requests that load, for a process that was already in flight
     /// before the spawn started on `--session`.
     ///
@@ -429,23 +431,50 @@ impl ParkedSession {
         command: &str,
         success: bool,
         data: Option<&Value>,
+        command_id: &str,
     ) -> Option<ComposerDraft> {
         if self.resume_prompt.is_none() {
             return None;
         }
         if command == "switch_session" && success {
-            let _ = self.client.send(CommandBody::GetMessages);
+            self.pending_transcript_entries = self
+                .client
+                .send(CommandBody::GetEntries { since: None })
+                .ok()
+                .map(|(id, _)| id);
             return None;
         }
-        if command != "get_messages" && command != "switch_session" {
+        // The transcript arrives on the entries reply (D19). `get_entries` is
+        // shared with the quota poll and the footer fork, so the id decides.
+        let is_transcript = command == "get_entries"
+            && self.pending_transcript_entries.as_deref() == Some(command_id);
+        if !is_transcript && command != "switch_session" {
             return None;
         }
         let Some(prompt) = self.resume_prompt.take() else {
             return None;
         };
-        if success && command == "get_messages" {
+        if success && is_transcript {
             if let Some(data) = data {
-                self.transcript.load_from(data);
+                // Same install the foreground does, minus the turn-clock
+                // rebuild this path has never done: the prompt about to land is
+                // the newest turn.
+                self.pending_transcript_entries = None;
+                let payload = crate::sessions::entries_to_payload(
+                    &data
+                        .get("entries")
+                        .and_then(Value::as_array)
+                        .map(|entries| {
+                            crate::sessions::branch_entries(
+                                entries,
+                                data.get("leafId")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default(),
+                            )
+                        })
+                        .unwrap_or_default(),
+                );
+                self.transcript.load_from(&payload);
                 let images = prompt
                     .composer
                     .attachments
@@ -806,6 +835,10 @@ pub struct OrbitApp {
     /// page — leaving it, stopping the start, or losing the process drops it
     /// (see `deliver_pending_compact`).
     pending_compact: Option<PathBuf>,
+    /// The `get_entries` reply that owes the transcript its rows. Tracked by
+    /// pi's command id (not the label): `get_entries` is also the quota poll's
+    /// and the footer fork's, and only this one installs the log (D19).
+    pending_transcript_entries: Option<String>,
     /// pi is inside an automatic-retry delay (`auto_retry_*`). pi doesn't
     /// expose this in `get_state`, so it's event-driven.
     retrying: bool,
@@ -2442,6 +2475,7 @@ impl OrbitApp {
             fork_ignored_entries: Vec::new(),
             is_compacting: false,
             pending_compact: None,
+            pending_transcript_entries: None,
             retrying: false,
             retry_detail: None,
             error: None,

@@ -703,9 +703,9 @@ impl OrbitApp {
         self.pending_spawn = Some(shell.ticket);
     }
 
-    /// `get_messages` has replaced the transcript with pi's own view of the
-    /// resumed session, which does not hold the message being sent yet: put it
-    /// back on screen and deliver it. A no-op unless a resume is waiting.
+    /// The entries reply has installed the resumed session's log, which does
+    /// not hold the message being sent yet: put it back on screen and deliver
+    /// it. A no-op unless a resume is waiting.
     pub(super) fn deliver_resume_prompt(&mut self, cx: &mut Context<Self>) {
         if !self
             .pending_prompt
@@ -732,14 +732,14 @@ impl OrbitApp {
     }
 
     /// A Compact clicked while this session had no process: pi has now loaded
-    /// the file (`get_messages` answered), so the compaction it was owed can
+    /// the file (the entries reply landed), so the compaction it was owed can
     /// run. Called on the same reply that delivers a resumed send's prompt.
     pub(super) fn deliver_pending_compact(&mut self, cx: &mut Context<Self>) {
         let Some(owed) = self.pending_compact.clone() else {
             return;
         };
         // Only the file it was clicked on. A fork, clone, or switch that
-        // landed during the boot asks for its own `get_messages`, and
+        // landed during the boot asks for its own entries, and
         // compacting whichever session pi happens to be on would compact the
         // wrong conversation.
         if self.current_session_path != Some(owed) {
@@ -751,7 +751,7 @@ impl OrbitApp {
 
     /// Hand what the user staged on this session while it had no process to
     /// the process that just resumed it. Sent right behind `switch_session`,
-    /// so pi has it before the first prompt (which waits for `get_messages`).
+    /// so pi has it before the first prompt (which waits for the transcript).
     ///
     /// A staged value is dropped from the store only on its success reply
     /// ([`Self::ack_staged`]); a refused one stays staged and raises the usual
@@ -1312,10 +1312,15 @@ impl OrbitApp {
             startup_model_fix: None,
             pending: VecDeque::new(),
             resume_prompt: None,
+            pending_transcript_entries: None,
         };
         if resume {
             parked.resume_prompt = shell.pending_prompt;
-            let _ = parked.client.send(CommandBody::GetMessages);
+            parked.pending_transcript_entries = parked
+                .client
+                .send(orbit_rpc::CommandBody::GetEntries { since: None })
+                .ok()
+                .map(|(id, _)| id);
             if let Some(path) = path.as_ref() {
                 self.apply_staged_on_client(&parked.client, path);
             }
@@ -1506,6 +1511,7 @@ impl OrbitApp {
                 .pending_prompt
                 .take()
                 .filter(|pending| pending.resume_path.is_some()),
+            pending_transcript_entries: self.pending_transcript_entries.clone(),
         };
         match self.current_session_path.take() {
             Some(path) => {
@@ -2766,6 +2772,10 @@ impl OrbitApp {
         self.adopt_client(parked.client);
         self.foreground_events = parked.pending;
         self.pending_prompt = parked.resume_prompt;
+        // The in-flight transcript request travels with the resume prompt: a
+        // reply landing after this adopt must install the log (and deliver the
+        // typed message), not read as a quota snapshot.
+        self.pending_transcript_entries = parked.pending_transcript_entries;
         self.transcript = parked.transcript;
         self.transcript.present_deferred();
         self.turns = parked.turns;
@@ -3206,9 +3216,11 @@ impl OrbitApp {
     ) {
         // Each session has its own process, so a `switch_session` /
         // `new_session` still in flight belongs to the one being left. The
-        // click does not wait for it.
+        // click does not wait for it — and the same goes for the transcript
+        // request: its reply would install the session being left.
         self.pending_session_rename = None;
         self.session_rename_ready = false;
+        self.pending_transcript_entries = None;
         // Opening a session means viewing the chat: leave whichever full-page
         // surface (GitHub / Usage) was covering the main area. Without this
         // the switch happens out of sight and the page stays up, so clicking
@@ -3294,6 +3306,7 @@ impl OrbitApp {
             self.adopt_client(parked.client);
             self.foreground_events = parked.pending;
             self.pending_prompt = parked.resume_prompt;
+            self.pending_transcript_entries = parked.pending_transcript_entries;
             self.startup_model_pinned = startup_model_pinned;
             // The argv-model check comes back with the process, correction
             // included when pi has not answered it yet (the parked drain

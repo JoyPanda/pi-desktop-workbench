@@ -1,10 +1,14 @@
 //! The transcript: pi `AgentMessage`s rendered as a virtualized chat list.
 //!
 //! Data flows in two ways and lands in the same model:
-//! - **Snapshot** — `get_messages` response (`data.messages`) rebuilds the
-//!   whole transcript when a session is opened.
+//! - **Snapshot** — session entries (`sessions::read_messages_payload` for a
+//!   file, `apply_entries_snapshot` for a live `get_entries` reply) rebuild the
+//!   whole transcript. The branch is projected, but pi's compaction cut is
+//!   **not** applied: the log keeps what it summarized (D19).
 //! - **Stream** — `message_start` / `message_update` / `message_end` events
-//!   append and mutate messages live while the agent runs.
+//!   append and mutate messages live while the agent runs; `entry_appended`
+//!   stamps the entry ids a compaction boundary is placed by, and
+//!   `compaction_end` splices that boundary row in.
 
 use std::{
     cell::{Cell, RefCell},
@@ -93,6 +97,12 @@ pub struct ChatMessage {
     /// The turn was cancelled (`stopReason: "aborted"`). The partial answer
     /// stays; a quiet marker says the generation was stopped.
     pub aborted: bool,
+    /// Session entry ids this row was built from, in append order. A merged
+    /// assistant turn spans several entries, and a compaction's
+    /// `firstKeptEntryId` may name any of them — the boundary is placed before
+    /// the row that carries it. Empty for rows painted from a `get_messages`
+    /// projection, which carries no ids at all.
+    pub entry_ids: Vec<String>,
 }
 
 impl ChatMessage {
@@ -279,6 +289,7 @@ impl ChatMessage {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         }
     }
 
@@ -321,6 +332,7 @@ impl ChatMessage {
             finished_at: parse_timestamp(value.get("timestamp")),
             error,
             aborted,
+            entry_ids: entry_ids_of(value),
         };
         // Borrow the step field directly so image pushes below can touch
         // `message.images` without a whole-struct mutable borrow.
@@ -425,6 +437,7 @@ impl ChatMessage {
             .unwrap_or_default();
         let mut row = Self::notice_row(label, &text)?;
         row.finished_at = parse_timestamp(value.get("timestamp"));
+        row.entry_ids = entry_ids_of(value);
         Some(row)
     }
 
@@ -449,6 +462,7 @@ impl ChatMessage {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         })
     }
 
@@ -474,6 +488,7 @@ impl ChatMessage {
             finished_at: parse_timestamp(value.get("timestamp")),
             error: None,
             aborted: false,
+            entry_ids: entry_ids_of(value),
         }
     }
 }
@@ -745,6 +760,11 @@ fn drop_seed(target: &mut String, mark: usize, delta: &str, seeded: bool) {
 /// its own sequence entry, so the page can interleave thought/tool groups
 /// with the texts between them.
 fn merge_step(slot: &mut ChatMessage, step: ChatMessage) {
+    for id in &step.entry_ids {
+        if !slot.entry_ids.iter().any(|known| known == id) {
+            slot.entry_ids.push(id.clone());
+        }
+    }
     let elapsed = step.elapsed;
     let finished_at = step.finished_at;
     let error = step.error.clone();
@@ -851,6 +871,20 @@ fn parse_timestamp(value: Option<&Value>) -> Option<i64> {
 
 fn now_millis() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+/// The entry ids a row can be looked up by. One entry has one id; a merged
+/// assistant row accumulates them as its messages append.
+fn entry_ids_of(entry: &Value) -> Vec<String> {
+    // A session entry carries `id`; a row-shaped payload tags it as `entryId`
+    // (see `sessions::read_messages_payload`). A live `get_messages` value has
+    // neither — the live path stamps ids from `entry_appended` instead.
+    entry
+        .get("entryId")
+        .or_else(|| entry.get("id"))
+        .and_then(Value::as_str)
+        .map(|id| vec![id.to_string()])
+        .unwrap_or_default()
 }
 
 /// Added/removed lines from one `edit` or `write` tool's arguments.
@@ -1632,8 +1666,130 @@ impl Transcript {
                 self.end_live_run();
                 false
             }
+            // pi appended one session entry. It is the only live source of
+            // entry ids and the only event a branch summary arrives on.
+            Event::EntryAppended { value } => self.on_entry_appended(value),
+            // A compaction finished. The boundary lands inline; everything
+            // above it stays, because the entry log is the record (D19).
+            Event::CompactionEnd { value } => self.on_compaction_end(value),
             _ => false,
         }
+    }
+
+    /// Stamp the row pi just finished with the entry id it was written as.
+    ///
+    /// Rows are created by `message_start` (which carries no id), so the id
+    /// arrives one event later. Only user/assistant entries are stamped: a
+    /// `toolResult` has no row of its own, and a merged assistant turn keeps
+    /// every id it spans so a later boundary can still find it.
+    fn on_entry_appended(&mut self, value: &Value) -> bool {
+        let entry = value.get("entry").unwrap_or(value);
+        match entry.get("type").and_then(Value::as_str) {
+            Some("message") => self.stamp_entry_id(entry),
+            Some("branch_summary") => {
+                // A `/tree` branch summary is not a compaction: it has no
+                // `tokensBefore` and no `firstKeptEntryId`, so it lands as the
+                // card it already renders as, appended at the tail.
+                let mut row = ChatMessage::summary_row("branchSummary", entry);
+                row.entry_ids = entry_ids_of(entry);
+                self.set_tail_row(false);
+                self.flush_held_notices();
+                self.messages.borrow_mut().push(row);
+                self.insert_row();
+                self.invalidate_user_turns();
+                true
+            }
+            // Compaction entries are ignored on purpose: `compaction_end`
+            // carries the same summary/`firstKeptEntryId`/`tokensBefore` and is
+            // the event guaranteed to fire for every compaction, so the
+            // boundary is inserted once, from there.
+            _ => false,
+        }
+    }
+
+    fn stamp_entry_id(&mut self, entry: &Value) -> bool {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            return false;
+        };
+        let role = entry
+            .pointer("/message/role")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        // Only conversational entries own a row. `toolResult` attaches to its
+        // call, and `system` / `custom` context entries have no row to stamp —
+        // stamping the nearest assistant row with them would corrupt the id
+        // map a boundary is placed by.
+        if role != "user" && role != "assistant" {
+            return false;
+        }
+        let mut messages = self.messages.borrow_mut();
+        let Some(row) = messages.iter_mut().rev().find(|message| {
+            !message.is_summary() && !message.is_notice() && message.user == (role == "user")
+        }) else {
+            return false;
+        };
+        if row.entry_ids.iter().any(|known| known == id) {
+            return false;
+        }
+        row.entry_ids.push(id.to_string());
+        false
+    }
+
+    /// The row built from `id`, if the transcript has seen that entry.
+    fn row_with_entry(&self, id: &str) -> Option<usize> {
+        self.messages
+            .borrow()
+            .iter()
+            .position(|message| message.entry_ids.iter().any(|known| known == id))
+    }
+
+    /// A compaction finished: land its boundary where the kept span begins.
+    ///
+    /// The position is the row carrying `firstKeptEntryId`, never the tail —
+    /// the kept rows sit *above* the tail, and a boundary there would claim
+    /// they were summarized. When the id is unknown (a projection-built row,
+    /// a fixture, a pi that did not forward the entry) the boundary falls back
+    /// to the tail at compaction time, which keeps it adjacent to the first
+    /// row the model still sees.
+    fn on_compaction_end(&mut self, value: &Value) -> bool {
+        let Some(result) = value.get("result") else {
+            return false;
+        };
+        // An aborted or failed compaction reports no summarized span, and a
+        // partial `result` must not paint a boundary the banner contradicts.
+        if value.get("aborted").and_then(Value::as_bool) == Some(true)
+            || value.get("errorMessage").is_some()
+        {
+            return false;
+        }
+        let summary = result
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if summary.is_empty() {
+            return false;
+        }
+        let at = result
+            .get("firstKeptEntryId")
+            .and_then(Value::as_str)
+            .and_then(|id| self.row_with_entry(id))
+            .unwrap_or_else(|| self.messages.borrow().len());
+        let mut row = ChatMessage::summary_row(
+            "compactionSummary",
+            &serde_json::json!({
+                "summary": summary,
+                "tokensBefore": result.get("tokensBefore").cloned().unwrap_or(Value::Null),
+                "timestamp": result.get("timestamp").cloned().unwrap_or(Value::Null),
+            }),
+        );
+        // pi's compaction carries no duration and usually no timestamp: the
+        // client stamps `now` for the live boundary and nothing else.
+        if row.finished_at.is_none() {
+            row.finished_at = Some(now_millis());
+        }
+        self.insert_row_at(at, row);
+        true
     }
 
     fn on_message_boundary(&mut self, value: &Value) -> bool {
@@ -2524,6 +2680,104 @@ impl Transcript {
         self.scroller.note_activity();
     }
 
+    /// Insert one row at `at` and keep every row-indexed fold, scroll, hover
+    /// and tool key pointing at the row it was opened on.
+    ///
+    /// A compaction boundary is the only mid-list insert; appending stays
+    /// [`Self::insert_row`]. The alternative — clear the fold state, as
+    /// `load_from` does — would collapse cards the reader had opened on every
+    /// compaction, and shifting is the difference between "the log grew a
+    /// row" and "the transcript was rebuilt".
+    fn insert_row_at(&mut self, at: usize, message: ChatMessage) {
+        self.set_tail_row(false);
+        let at = at.min(self.messages.borrow().len());
+        self.messages.borrow_mut().insert(at, message);
+        self.shift_row_indices(at);
+        self.invalidate_user_turns();
+        self.scroller.splice(at..at, 1);
+        self.scroller.note_activity();
+    }
+
+    /// Move every row index at or past `at` one row down.
+    fn shift_row_indices(&mut self, at: usize) {
+        let shift = |ix: usize| if ix >= at { ix + 1 } else { ix };
+
+        fn rekey<K, V>(
+            map: &Rc<RefCell<HashMap<K, V>>>,
+            key: impl Fn(&K) -> usize + Copy,
+            rebuild: impl Fn(K, usize) -> K,
+        ) where
+            K: std::hash::Hash + Eq + Clone,
+        {
+            let old = std::mem::take(&mut *map.borrow_mut());
+            let mut out = HashMap::with_capacity(old.len());
+            for (key_value, value) in old {
+                out.insert(rebuild(key_value.clone(), key(&key_value)), value);
+            }
+            *map.borrow_mut() = out;
+        }
+
+        // Sets keyed only by the row, then by (row, …) tuples.
+        for set in [&self.expanded_turns, &self.expanded_files] {
+            let old = std::mem::take(&mut *set.borrow_mut());
+            *set.borrow_mut() = old.into_iter().map(shift).collect();
+        }
+        let old = std::mem::take(&mut *self.copied.borrow_mut());
+        *self.copied.borrow_mut() = old.into_iter().map(|(ix, at)| (shift(ix), at)).collect();
+        for set in [&self.expanded_tools, &self.thinking_detached] {
+            let old = std::mem::take(&mut *set.borrow_mut());
+            *set.borrow_mut() = old.into_iter().map(|(ix, n)| (shift(ix), n)).collect();
+        }
+        rekey(&self.expanded_activities, |k| k.0, |k, ix| (ix, k.1));
+        rekey(&self.thinking_scrolls, |k| k.0, |k, ix| (ix, k.1));
+        rekey(&self.collapsed_thoughts, |k| k.0, |k, ix| (ix, k.1));
+        let old = std::mem::take(&mut *self.expanded_sections.borrow_mut());
+        *self.expanded_sections.borrow_mut() = old
+            .into_iter()
+            .map(|(ix, n, s)| (shift(ix), n, s))
+            .collect();
+        let old = std::mem::take(&mut *self.copied_sections.borrow_mut());
+        *self.copied_sections.borrow_mut() = old
+            .into_iter()
+            .map(|((ix, n, s), at)| ((shift(ix), n, s), at))
+            .collect();
+        let old = std::mem::take(&mut *self.expanded_blocks.borrow_mut());
+        *self.expanded_blocks.borrow_mut() = old
+            .into_iter()
+            .map(|(ix, salt, b)| (shift(ix), salt, b))
+            .collect();
+        let old = std::mem::take(&mut *self.tool_positions.borrow_mut());
+        *self.tool_positions.borrow_mut() = old
+            .into_iter()
+            .map(|(id, (ix, t, f))| (id, (shift(ix), t, f)))
+            .collect();
+
+        // Single-slot pointers.
+        for slot in [
+            &self.hovered_turn,
+            &self.hovered_usage,
+            &self.streaming,
+            &self.open_turn_start,
+        ] {
+            if let Some(ix) = slot.get() {
+                slot.set(Some(shift(ix)));
+            }
+        }
+        if let Some(ix) = self.review_card_start {
+            self.review_card_start = Some(shift(ix));
+        }
+        // Rows waiting to be remeasured move with their row. A parked
+        // transcript records heights here and nothing else would recompute
+        // them: clearing would leave stale, clipped rows after adopt.
+        for set in [&self.dirty_rows, &self.stream_paint_rows] {
+            let old = std::mem::take(&mut *set.borrow_mut());
+            *set.borrow_mut() = old.into_iter().map(shift).collect();
+        }
+        // A selection spanning the insert cannot be kept honest by moving an
+        // index; drop it rather than silently select other text.
+        self.text_selection.borrow_mut().clear();
+    }
+
     /// Remeasure the row that is streaming, if any. A settings change that
     /// opens or closes the live thinking card changes that row's height
     /// without a new token to trigger the usual remeasure.
@@ -2944,6 +3198,7 @@ impl Transcript {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         });
         let user_ix = messages.len() - 1;
         drop(messages);
@@ -3003,6 +3258,21 @@ impl Transcript {
     /// arrivals while the bar is open).
     pub fn message_count(&self) -> usize {
         self.messages.borrow().len()
+    }
+
+    /// One row's answer text — a test seam for "which rows survived".
+    #[cfg(test)]
+    pub(crate) fn row_text(&self, ix: usize) -> Option<String> {
+        self.messages.borrow().get(ix).map(ChatMessage::text)
+    }
+
+    /// Whether row `ix` is a compaction/branch-summary boundary.
+    #[cfg(test)]
+    pub(crate) fn is_summary(&self, ix: usize) -> bool {
+        self.messages
+            .borrow()
+            .get(ix)
+            .is_some_and(ChatMessage::is_summary)
     }
 
     /// Scroll the transcript so message `ix` sits at the top of the viewport.
@@ -3545,6 +3815,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         assert_eq!(message.generation_time(), Some(Duration::from_secs(9)));
         message.steps[0].duration = None;
@@ -3586,6 +3857,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         assert_eq!(message.generation_time(), Some(Duration::from_secs(1)));
         let bare = ChatMessage {
@@ -3597,6 +3869,7 @@ mod tests {
             finished_at: None,
             error: None,
             aborted: false,
+            entry_ids: Vec::new(),
         };
         assert_eq!(bare.generation_time(), None);
     }
@@ -4161,6 +4434,155 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert!(messages[1].is_assistant());
         assert_eq!(messages[1].text(), "resumed");
+    }
+
+    /// Stamp the newest row of `role` the way pi's `entry_appended` does.
+    fn stamp_entry(t: &mut Transcript, id: &str, role: &str) {
+        t.apply_event(&Event::EntryAppended {
+            value: json!({
+                "type": "entry_appended",
+                "entry": {"type": "message", "id": id, "message": {"role": role}}
+            }),
+        });
+    }
+
+    fn live_assistant(t: &mut Transcript, text: &str) {
+        t.apply_event(&Event::MessageStart {
+            value: json!({"role": "assistant", "content": ""}),
+        });
+        t.apply_event(&Event::MessageEnd {
+            value: json!({
+                "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}
+            }),
+        });
+    }
+
+    /// D19: a finished compaction lands ONE boundary row at the row carrying
+    /// `firstKeptEntryId`, and every summarized row above it stays. This is the
+    /// whole point: the log is the record, `get_messages` no longer rebuilds.
+    #[test]
+    fn a_compaction_boundary_lands_before_the_kept_row() {
+        let mut t = Transcript::new();
+        t.append_user_message("old prompt", Vec::new());
+        stamp_entry(&mut t, "u1", "user");
+        live_assistant(&mut t, "old answer");
+        stamp_entry(&mut t, "a1", "assistant");
+        t.append_user_message("kept prompt", Vec::new());
+        stamp_entry(&mut t, "u2", "user");
+        live_assistant(&mut t, "kept answer");
+        stamp_entry(&mut t, "a2", "assistant");
+
+        t.apply_event(&Event::CompactionEnd {
+            value: json!({
+                "type": "compaction_end",
+                "reason": "manual",
+                "aborted": false,
+                "result": {
+                    "summary": "## Goal\nShip it",
+                    "firstKeptEntryId": "u2",
+                    "tokensBefore": 553_481
+                }
+            }),
+        });
+
+        let messages = t.messages.borrow();
+        assert_eq!(messages.len(), 5, "history + one boundary, nothing dropped");
+        assert_eq!(messages[0].text(), "old prompt");
+        assert_eq!(messages[1].text(), "old answer");
+        // The boundary sits BETWEEN the summarized span and the kept span —
+        // not at the tail, where it would claim the kept rows were summarized.
+        assert!(messages[2].is_summary() && !messages[2].is_notice());
+        let row = messages[2].summary.as_ref().expect("boundary row");
+        assert_eq!(row.tokens_before, Some(553_481));
+        assert!(!row.branch);
+        assert_eq!(messages[3].text(), "kept prompt");
+        assert_eq!(messages[4].text(), "kept answer");
+    }
+
+    /// A compaction whose kept id the transcript never saw (a projection-built
+    /// row, a fixture, a pi that forwarded no entry) still lands a boundary —
+    /// at the tail, adjacent to the first row the model still sees.
+    #[test]
+    fn a_compaction_with_an_unknown_kept_id_lands_at_the_tail() {
+        let mut t = Transcript::new();
+        t.append_user_message("one", Vec::new());
+        live_assistant(&mut t, "two");
+        t.apply_event(&Event::CompactionEnd {
+            value: json!({
+                "result": {"summary": "earlier", "firstKeptEntryId": "never-seen"}
+            }),
+        });
+        let messages = t.messages.borrow();
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[0].text(), "one");
+        assert_eq!(messages[1].text(), "two");
+        assert!(messages[2].is_summary());
+        assert_eq!(
+            messages[2]
+                .summary
+                .as_ref()
+                .and_then(|row| row.tokens_before),
+            None
+        );
+    }
+
+    /// An aborted or failed compaction has no `result` and must not paint a
+    /// boundary — the rows and the banner carry that story.
+    #[test]
+    fn a_failed_compaction_paints_no_boundary() {
+        let mut t = Transcript::new();
+        t.append_user_message("one", Vec::new());
+        t.apply_event(&Event::CompactionEnd {
+            value: json!({"aborted": false, "errorMessage": "No API key"}),
+        });
+        assert_eq!(t.message_count(), 1);
+    }
+
+    /// A merged assistant turn spans several entries; every id is kept so a
+    /// later boundary can still name any of them.
+    #[test]
+    fn a_merged_turn_keeps_every_entry_id() {
+        let mut t = Transcript::new();
+        t.append_user_message("prompt", Vec::new());
+        stamp_entry(&mut t, "u1", "user");
+        live_assistant(&mut t, "first");
+        stamp_entry(&mut t, "a1", "assistant");
+        live_assistant(&mut t, "second");
+        stamp_entry(&mut t, "a2", "assistant");
+        let messages = t.messages.borrow();
+        assert_eq!(messages.len(), 2, "one user row + one merged assistant row");
+        assert_eq!(messages[0].entry_ids, vec!["u1".to_string()]);
+        assert_eq!(
+            messages[1].entry_ids,
+            vec!["a1".to_string(), "a2".to_string()]
+        );
+        assert!(t.row_with_entry("a2").is_some());
+        assert!(t.row_with_entry("nope").is_none());
+    }
+
+    /// Inserting mid-list moves every row-indexed fold, tool key and hover with
+    /// its row. The alternative (clearing, as `load_from` does) would collapse
+    /// cards the reader opened every time a compaction lands.
+    #[test]
+    fn a_boundary_insert_moves_open_state_with_its_row() {
+        let mut t = Transcript::new();
+        t.append_user_message("one", Vec::new());
+        t.append_user_message("two", Vec::new());
+        t.expanded_turns.borrow_mut().insert(1);
+        t.expanded_tools.borrow_mut().insert((1, 0));
+        t.tool_positions
+            .borrow_mut()
+            .insert("call".into(), (1, 0, 0));
+        t.insert_row_at(
+            1,
+            ChatMessage::summary_row("compactionSummary", &json!({"summary": "boundary"})),
+        );
+        assert_eq!(t.message_count(), 3);
+        assert!(t.messages.borrow()[1].is_summary());
+        assert!(!t.expanded_turns.borrow().contains(&1));
+        assert!(t.expanded_turns.borrow().contains(&2));
+        assert!(t.expanded_tools.borrow().contains(&(2, 0)));
+        assert_eq!(t.tool_positions.borrow()["call"].0, 2);
     }
 
     #[test]
