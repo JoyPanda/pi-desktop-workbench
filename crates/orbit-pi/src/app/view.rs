@@ -492,7 +492,7 @@ impl Render for OrbitApp {
             - dock_width;
         // Composer toolbar compaction: below this column width the access
         // pill drops out and the model label clamps (Send stays reachable).
-        let composer_compact = (main_width - px(32.)).min(px(CONTENT_MAX_W)) < px(600.);
+        let composer_compact = composer_column_width(main_width, &theme) < px(600.);
         // Compact drops the access/workflow chips; a picker they left open
         // would hang over the composer with no trigger, so close it here.
         if composer_compact {
@@ -1100,7 +1100,11 @@ impl Render for OrbitApp {
                                 .flex()
                                 .flex_col()
                                 .items_center()
-                                .px_4()
+                                // The transcript row's own inset, so the
+                                // composer column and the message column are
+                                // the same measure at every pane width, not
+                                // only once both hit the cap.
+                                .px(DynamicSpacing::Base20.px(&theme))
                                 .pb_4()
                                 // One centered column: composer + status bar share
                                 // the same max width so the folder/meta row always
@@ -1112,14 +1116,15 @@ impl Render for OrbitApp {
                                         // re-keying when a sibling appears, so
                                         // their animations never restart mid-way.
                                         .id("composer-column")
-                                        .max_w(px(CONTENT_MAX_W))
+                                        .debug_selector(|| "composer-column".to_string())
+                                        .max_w(px(CONVERSATION_MAX_W))
                                         .w_full()
                                         .flex()
                                         .flex_col()
                                         // `/`-command and `@`-file menu — anchored
                                         // above the composer box (same deferred
                                         // + anchored pattern as the chip pickers)
-                                        .children(self.autocomplete_popup(cx))
+                                        .children(self.autocomplete_popup(main_width, cx))
                                         // Command/protocol failures, above the
                                         // queue and composer.
                                         .children(self.error_banner(theme, cx))

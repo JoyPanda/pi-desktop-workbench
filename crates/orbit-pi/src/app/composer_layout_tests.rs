@@ -482,3 +482,91 @@ fn send_stays_inside_the_composer_row_at_narrow_widths(cx: &mut gpui::TestAppCon
         );
     }
 }
+
+/// The composer column and the transcript's prose column are one measure: the
+/// same width, centered on the same axis, whether the pane is wide enough for
+/// the reading cap or narrower than it. They used to pad differently — a 16px
+/// shell gutter against the row's 20px inset — so they only met once both sides
+/// hit the cap, and nothing asserted either case.
+#[gpui::test]
+fn composer_column_shares_the_transcript_measure(cx: &mut gpui::TestAppContext) {
+    use crate::theme::tokens::DynamicSpacing;
+    use crate::theme::{Theme, ThemeKey};
+
+    cx.update(|cx| cx.set_global(Theme::for_id(ThemeKey::ORBIT)));
+    let window = cx.add_empty_window();
+    let viewport = window.update(|window, _| window.viewport_size());
+    let app = window.update(|_, cx| {
+        cx.new(|cx| {
+            let mut app = OrbitApp::new(cx);
+            app.branch = None;
+            app.status_at = None;
+            app.sidebar_visible = false;
+            app.sidebar_width = px(0.);
+            for dependency in &mut app.deps {
+                dependency.installed = true;
+            }
+            app.transcript.load_from(&serde_json::json!({
+                "messages": [
+                    {"role": "user", "content": "measure the column"},
+                    {"role": "assistant", "content": [
+                        {"type": "text", "text": "A short answer that keeps the row on the measure."}
+                    ]}
+                ]
+            }));
+            app
+        })
+    });
+
+    // A pane wide enough for the cap, then one too narrow for it. Both are
+    // layouts the app can actually reach: no sidebar at all, and then the
+    // sidebar at 320px (DESIGN.md's widest) beside a 900px dock (`PANE_MAX_W`,
+    // its drag ceiling) — a 700px main pane.
+    for (label, sidebar, dock) in [("wide", 0., 0.), ("narrow", 320., 900.)] {
+        let main_width = f32::from(viewport.width) - sidebar - dock;
+        app.update(window, |app, cx| {
+            app.sidebar_visible = sidebar > 0.;
+            app.sidebar_width = px(sidebar);
+            if dock > 0. {
+                app.sidepane.update(cx, |pane, cx| {
+                    pane.show_review(cx);
+                    pane.set_width(px(dock), cx);
+                });
+            }
+        });
+        // The first frame measures the rows and the second paints them.
+        for _ in 0..2 {
+            window.draw(point(px(0.), px(0.)), viewport, |_, _| {
+                app.clone().into_any_element()
+            });
+        }
+        let composer = window
+            .debug_bounds("composer-column")
+            .unwrap_or_else(|| panic!("composer column drawn ({label})"));
+        let column = window
+            .debug_bounds("transcript-column-0")
+            .unwrap_or_else(|| panic!("transcript column drawn ({label})"));
+        let inset = DynamicSpacing::Base20.px(&Theme::for_id(ThemeKey::ORBIT)) * 2.;
+        if label == "narrow" {
+            assert!(
+                main_width < f32::from(px(CONVERSATION_MAX_W) + inset),
+                "the narrow fixture must sit under the cap, pane was {main_width}px"
+            );
+        }
+        // The pane minus the row inset, capped: the production formula.
+        let expected = (px(main_width) - inset).min(px(CONVERSATION_MAX_W));
+        assert_eq!(
+            column.size.width, expected,
+            "the message column is the pane minus the row inset, capped ({label})"
+        );
+        assert_eq!(
+            composer.size.width, column.size.width,
+            "composer and message column widths differ ({label})"
+        );
+        assert_eq!(
+            composer.left(),
+            column.left(),
+            "composer and message column centers differ ({label})"
+        );
+    }
+}

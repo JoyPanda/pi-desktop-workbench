@@ -153,8 +153,10 @@ impl Default for TypeScale {
             body: 14.,
             body_line: 24.,
             // Agent-transcript ems of a 14px body (1.428 / 1.318 / 1.214),
-            // with Cursor's 1.42 heading line-height rounded to pixels.
-            // h4 has no em of its own: body size, semibold.
+            // with Cursor's 1.42 heading line-height rounded to pixels. Agent
+            // output caps at the body step, so the ladder is what a document
+            // the reader opened paints. h4 has no em of its own: body size,
+            // semibold.
             h1: 20.,
             h1_line: 28.,
             h2: 18.,

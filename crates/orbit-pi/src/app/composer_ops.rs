@@ -514,7 +514,11 @@ impl OrbitApp {
 
     /// The autocomplete popup, anchored above the composer box (mirrors
     /// the model/thinking chip popovers). `None` while closed.
-    pub(super) fn autocomplete_popup(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn autocomplete_popup(
+        &mut self,
+        main_width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let highlighted = {
             let state = self.autocomplete.borrow();
             if !state.open || state.count == 0 {
@@ -612,7 +616,7 @@ impl OrbitApp {
                         .child(
                             div()
                                 .flex_none()
-                                .max_w(px(CONTENT_MAX_W / 2.))
+                                .max_w(px(CONVERSATION_MAX_W / 2.))
                                 .truncate()
                                 .font_weight(weight::strong())
                                 .text_color(if selected {
@@ -669,9 +673,12 @@ impl OrbitApp {
                     .child(tr!("explorer.index_truncated")),
             );
         }
-        // Full width of the chat box, so long paths are never cut.
+        // Full width of the chat box, so long paths are never cut. It is the
+        // composer column's width, not the cap: on a narrow pane the cap would
+        // overhang the box instead of matching it.
         let popup = picker_surface(div(), &theme)
-            .w(px(CONTENT_MAX_W))
+            .debug_selector(|| "ac-popup".to_string())
+            .w(composer_column_width(main_width, &theme))
             .py(picker::list_padding_y(&theme))
             .flex()
             .flex_col()

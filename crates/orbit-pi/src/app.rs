@@ -107,7 +107,24 @@ impl Render for DragGhost {
         div()
     }
 }
+
+/// Reading surface measure for the settings and provider pages. The
+/// conversation column is narrower: [`CONVERSATION_MAX_W`].
 const CONTENT_MAX_W: f32 = 960.;
+
+/// The conversation column: the prose measure
+/// (`transcript_view::CONTENT_MAX_WIDTH`) and every composer surface share it,
+/// so the composer's edges line up with the message column above it.
+pub(crate) const CONVERSATION_MAX_W: f32 = crate::transcript_view::CONTENT_MAX_WIDTH;
+
+/// The width the composer column actually gets inside a pane of `main_width`.
+/// It is the transcript row's own measure —
+/// [`crate::transcript_view::table_breakout_for`] subtracts the row's inset and
+/// caps at the reading column — so the composer box, its popups, and the
+/// message column can never disagree about the column.
+pub(crate) fn composer_column_width(main_width: Pixels, theme: &crate::theme::Theme) -> Pixels {
+    crate::transcript_view::table_breakout_for(main_width, theme).column_width
+}
 
 /// Rows shown in the `/`-command and `@`-file autocomplete menu.
 const AUTOCOMPLETE_LIMIT: usize = 8;

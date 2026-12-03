@@ -322,3 +322,61 @@ fn clicking_outside_closes_the_menu_immediately(cx: &mut gpui::TestAppContext) {
         });
     });
 }
+
+/// The completion menu spans the composer box, not the reading cap. Anchored
+/// to the composer column, it used to take a fixed 768px, so on a narrow pane
+/// it overhung the box it belongs to. The box is the column's full width, so
+/// equal outer edges are the assertion.
+#[gpui::test]
+fn completion_menu_spans_the_composer_box_on_a_narrow_pane(cx: &mut gpui::TestAppContext) {
+    use gpui::{point, px};
+
+    let app = app(cx);
+    let cx = cx.add_empty_window();
+    let viewport = cx.update(|window, _| window.viewport_size());
+    // A pane narrower than the reading cap, from a layout the app can reach:
+    // the sidebar at 320px (DESIGN.md's widest) beside a 900px dock
+    // (`PANE_MAX_W`, its drag ceiling) — a 700px main pane.
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.sidebar_visible = true;
+            app.sidebar_width = px(320.);
+            for dependency in &mut app.deps {
+                dependency.installed = true;
+            }
+            app.sidepane.update(cx, |pane, cx| {
+                pane.show_review(cx);
+                pane.set_width(px(900.), cx);
+            });
+            open_menu_on(app, "@", cx);
+            cx.notify();
+        });
+    });
+
+    // The first frame measures the rows and the second paints them.
+    for _ in 0..2 {
+        let _ = cx.draw(point(px(0.), px(0.)), viewport, |_, _| {
+            app.clone().into_any_element()
+        });
+    }
+
+    let composer = cx
+        .debug_bounds("composer-box")
+        .expect("composer box laid out");
+    let popup = cx
+        .debug_bounds("ac-popup")
+        .expect("completion menu laid out");
+    assert!(
+        composer.size.width < px(crate::app::CONVERSATION_MAX_W),
+        "the fixture must be a pane narrower than the cap: {composer:?}"
+    );
+    assert_eq!(
+        popup.size.width, composer.size.width,
+        "the menu spans the box, not the reading cap"
+    );
+    assert_eq!(
+        popup.left(),
+        composer.left(),
+        "the menu starts on the box's left edge"
+    );
+}

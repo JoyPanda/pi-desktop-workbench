@@ -1665,8 +1665,8 @@ pub mod conversation {
         theme.ui_px(360.)
     }
 
-    /// A markdown list's marker column — `ml-5`'s hanging indent, repeated
-    /// per nesting level.
+    /// A markdown list's marker column: the marker hangs at the measure's left
+    /// edge and each nesting level adds one column.
     pub fn list_marker_width(theme: &Theme) -> Pixels {
         theme.ui_px(20.)
     }

@@ -37,10 +37,11 @@ pub(crate) type ImageOpener = Rc<dyn Fn(Arc<Image>, &mut Window, &mut App)>;
 /// Handed down from the app; the footer does not own the session.
 pub(crate) type ForkOpener = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// The transcript content column's max width.
+/// The transcript content column's max width — the conversation measure the
+/// composer also lays out against ([`crate::app::CONVERSATION_MAX_W`]).
 /// Message content, including tables, keeps this centered measure. A wide
 /// table scrolls inside the column instead of growing into the pane margins.
-pub(crate) const CONTENT_MAX_WIDTH: f32 = 960.0;
+pub(crate) const CONTENT_MAX_WIDTH: f32 = 768.0;
 
 pub(crate) const COPY_FEEDBACK: Duration = Duration::from_secs(2);
 

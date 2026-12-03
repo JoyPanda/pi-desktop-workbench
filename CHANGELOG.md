@@ -83,16 +83,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A narrower, calmer conversation.** The reading column is 768px (was 960)
+  and the composer, its popups, and the status row share it, so the message
+  column and the input box keep the same edges. Agent markdown no longer
+  outgrows the text size the reader set: headings in the transcript's rows and
+  the subagent dock paint the body step — weight and the heading ink carry the
+  hierarchy — while a document the reader opens (a `SKILL.md`, the
+  explorer's Markdown preview, an issue body) keeps its authored h1–h4 ladder.
+  List markers now hang at the column's left edge, one 20px column per nesting
+  level, instead of pushing the whole list a step right of the prose, and a
+  two-digit ordered marker widens its column rather than wrapping the item. The
+  composer's autocomplete popup takes the composer column's width instead of the
+  cap, so it no longer overhangs the box on a narrow pane.
+
 - **The subagent dock reads at the transcript's scale.** The dock no longer
   carries its own 12/18 type scale, so its markdown, headings, code and inline
-  text use the same conversation roles as the transcript: 14/24 prose, graded
-  headings, 13/20 code. Its chrome follows the same table — agent names and the
-  pane title on the semibold body step, labels and state marks on the aside
-  step — and rows take the transcript's rhythm, with the final-answer rule on
-  the transcript's hairline. Tables
-  fit the dock's own width, so a wide table scrolls inside the pane instead of
-  widening it. The scroll anchor estimate derives from the same scale, so it no
-  longer drifts when type sizes change.
+  text use the same conversation roles as the transcript: 14/24 prose, 13/20
+  code, and headings on the body step (weight and ink carry the hierarchy). Its
+  chrome follows the same table — agent names and the pane title on the
+  semibold body step, labels and state marks on the aside step — and rows take
+  the transcript's rhythm, with the final-answer rule on the transcript's
+  hairline. Tables fit the dock's own width, so a wide table scrolls inside the
+  pane instead of widening it. The scroll anchor estimate derives from the same
+  scale, so it no longer drifts when type sizes change.
 
 - **Tool cards read as one family.** A tool call's header now draws its status
   through the shared lifecycle vocabulary — a spinner, check or cross in a fixed

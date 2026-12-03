@@ -46,7 +46,7 @@ use super::footer::{
 };
 use super::helpers::{glyph, snippet, toggle_index};
 use super::nav::{NAVIGATION_RAIL_MIN_MAIN_WIDTH, render_navigation_rail};
-use super::prose::{TableBreakout, render_prose, table_breakout_for, ui_font};
+use super::prose::{Headings, TableBreakout, render_prose, table_breakout_for, ui_font};
 use super::selection::{
     MessageText,
     SelectableText,
@@ -504,6 +504,10 @@ pub(crate) fn render_row(paint: RowPaint, cx: &gpui::App) -> AnyElement {
         })
         .child(
             div()
+                .debug_selector({
+                    let ix = paint.ix;
+                    move || format!("transcript-column-{ix}")
+                })
                 // Resolve the normal measure before any wide table is
                 // measured; percentage widths can otherwise collapse during
                 // GPUI's intrinsic sizing pass on a narrow pane.
@@ -632,6 +636,7 @@ pub(crate) fn summary_card_body(markdown: &str, paint: &RowPaint) -> impl IntoEl
             paint.expanded_blocks.clone(),
             true,
             true,
+            Headings::Capped,
             paint.scroller.clone(),
             // Fit the table to the card interior so a wide table scrolls
             // inside the card instead of breaking out into the pane and
@@ -835,6 +840,7 @@ pub(crate) fn render_user_bubble(message: &ChatMessage, paint: &RowPaint, cx: &g
                         paint.expanded_blocks.clone(),
                         true,
                         true,
+                        Headings::Capped,
                         paint.scroller.clone(),
                         None,
                         paint.parse_generation,
@@ -1043,6 +1049,7 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
                         paint.expanded_blocks.clone(),
                         !paint.live,
                         !paint.live,
+                        Headings::Capped,
                         paint.scroller.clone(),
                         Some(paint.table_breakout),
                         paint.parse_generation,

@@ -859,9 +859,13 @@ pub(crate) fn render_line_delta(added: u64, removed: u64, theme: Theme) -> impl 
 // GPUI paints inline-code backgrounds on the whole line box, so 14/22 lets a
 // wrapped line's wash paint through the line above (see `paragraph_text`).
 // Headings follow the agent-transcript ems at a 1.42 line height:
-// h1/h2/h3/h4 at 20/28, 18/26, 17/24, 14/20. `ml-5` lists with hanging indents,
-// `border-l-2` blockquotes, mono inline-code chips, rounded pre blocks,
-// and clickable underlined links.
+// h1/h2/h3/h4 at 20/28, 18/26, 17/24, 14/20 — authored ladder for a document
+// the reader opened. Agent output (the transcript's rows and the subagent
+// dock) caps every heading at the body step, so a response never outgrows the
+// text size the reader set. Lists nest one 20px marker column per level with the
+// marker hanging at the measure's left edge (no list block indent),
+// `border-l-2` blockquotes, mono inline-code chips, rounded pre blocks, and
+// clickable underlined links.
 
 /// Footer stamp for the changed-files summary: `Today 1:15 PM`,
 /// `Yesterday 6:07 PM`, then a short date (`Sep 6`) once past yesterday.

@@ -397,6 +397,7 @@ pub(crate) fn render_prose(
     expanded_blocks: ExpandedBlocks,
     collapsible: bool,
     settled: bool,
+    headings: Headings,
     scroller: MessageScrollerState,
     table_breakout: Option<TableBreakout>,
     generation: u64,
@@ -422,6 +423,7 @@ pub(crate) fn render_prose(
                     expanded_blocks.clone(),
                     collapsible,
                     settled,
+                    headings,
                     scroller.clone(),
                     table_breakout,
                     generation,
@@ -441,6 +443,7 @@ pub(crate) fn render_prose(
                             expanded_blocks,
                             collapsible,
                             settled,
+                            headings,
                             scroller,
                             table_breakout,
                             generation,
@@ -459,6 +462,7 @@ pub(crate) fn render_prose(
         expanded_blocks,
         collapsible,
         settled,
+        headings,
         scroller,
         table_breakout,
         generation,
@@ -477,6 +481,7 @@ pub(crate) fn render_prose_body(
     expanded_blocks: ExpandedBlocks,
     collapsible: bool,
     settled: bool,
+    headings: Headings,
     scroller: MessageScrollerState,
     table_breakout: Option<TableBreakout>,
     generation: u64,
@@ -537,6 +542,7 @@ pub(crate) fn render_prose_body(
                         expanded_blocks.clone(),
                         collapsible,
                         settled,
+                        headings,
                         scroller.clone(),
                         plan,
                     ))
@@ -545,9 +551,12 @@ pub(crate) fn render_prose_body(
     )
 }
 
-/// Render a standalone markdown document — a skill's `SKILL.md` body — with
-/// the transcript's block renderer and no transcript-specific state, so the
-/// two surfaces can never drift.
+/// Render a standalone markdown document — a skill's `SKILL.md` body, the
+/// explorer's Markdown preview, an issue body — with the transcript's block
+/// renderer and no transcript-specific state, so the two surfaces can never
+/// drift. The one deliberate difference is headings: a document paints the
+/// theme's authored h1–h4 ladder ([`Headings::Authored`]), where agent output
+/// caps them at the body step.
 pub(crate) fn render_markdown_document(text: &str, theme: Theme) -> impl IntoElement + use<> {
     let copied: CopiedSections = Rc::new(RefCell::new(HashMap::new()));
     let expanded: ExpandedBlocks = Rc::new(RefCell::new(HashSet::new()));
@@ -564,6 +573,7 @@ pub(crate) fn render_markdown_document(text: &str, theme: Theme) -> impl IntoEle
         expanded,
         false,
         true,
+        Headings::Authored,
         MessageScrollerState::new(1),
         None,
         0,
@@ -595,6 +605,7 @@ pub(crate) fn render_subagent_markdown(
         expanded,
         true,
         true,
+        Headings::Capped,
         MessageScrollerState::new(0),
         table_breakout,
         0,
@@ -624,6 +635,30 @@ pub(crate) fn block_gap(prev: &Block, next: &Block) -> BlockGap {
     }
 }
 
+/// How a markdown heading resolves its type step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Headings {
+    /// Agent output — the transcript's rows (assistant prose, the user bubble,
+    /// the compaction summary) and the subagent dock. Headings take the body
+    /// step, so agent markdown never outgrows the text size the reader set;
+    /// weight and the heading ink carry the hierarchy.
+    Capped,
+    /// A document the reader opened — a `SKILL.md`, the explorer's Markdown
+    /// preview, an issue body. The authored h1–h4 ladder paints: those
+    /// headings are the document's own structure, not agent output.
+    Authored,
+}
+
+/// The type step a markdown heading paints at. On agent surfaces that is the
+/// body size and body leading, whatever the authored step says; on a document
+/// it is the theme's own heading step.
+pub(crate) fn heading_step(theme: &Theme, level: u8, headings: Headings) -> (Pixels, Pixels) {
+    match headings {
+        Headings::Capped => (theme.body_px(), theme.body_line_px()),
+        Headings::Authored => theme.heading_px(level),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_block(
     block: &Block,
@@ -637,6 +672,7 @@ pub(crate) fn render_block(
     expanded_blocks: ExpandedBlocks,
     collapsible: bool,
     settled: bool,
+    headings: Headings,
     scroller: MessageScrollerState,
     table_plan: Option<TablePlan>,
 ) -> AnyElement {
@@ -650,18 +686,12 @@ pub(crate) fn render_block(
         )
         .into_any_element(),
         Block::Heading(level, text) => {
-            let scale = theme.type_scale;
-            let (size, line_height) = match level {
-                1 => (scale.h1, scale.h1_line),
-                2 => (scale.h2, scale.h2_line),
-                3 => (scale.h3, scale.h3_line),
-                _ => (scale.h4, scale.h4_line),
-            };
+            let (size, line_height) = heading_step(&theme, *level, headings);
             paragraph_text(
                 text,
                 TextRole {
-                    size: theme.ui_px(size),
-                    line_height: theme.ui_px(line_height),
+                    size,
+                    line_height,
                     weight: weight::strong(),
                 },
                 theme.output_heading,
@@ -702,6 +732,7 @@ pub(crate) fn render_block(
                 expanded_blocks,
                 collapsible,
                 settled,
+                headings,
                 scroller,
             ),
             theme,
@@ -731,6 +762,7 @@ pub(crate) fn render_block(
                 expanded_blocks,
                 collapsible,
                 settled,
+                headings,
                 scroller,
             ))
             .into_any_element(),
@@ -840,6 +872,7 @@ pub(crate) fn render_children(
     expanded_blocks: ExpandedBlocks,
     collapsible: bool,
     settled: bool,
+    headings: Headings,
     scroller: MessageScrollerState,
 ) -> Vec<AnyElement> {
     children
@@ -862,6 +895,7 @@ pub(crate) fn render_children(
                 expanded_blocks.clone(),
                 collapsible,
                 settled,
+                headings,
                 scroller.clone(),
                 None,
             )
@@ -901,7 +935,21 @@ pub(crate) fn render_alert(kind: AlertKind, body: Vec<AnyElement>, theme: Theme)
         .children(body)
 }
 
-/// `ml-5` bullet / numbered item with a hanging indent on wrap. GFM task
+/// Left padding for a list item `depth` levels in. Codex and Cursor hang the
+/// marker at the measure's left edge and indent only the item text, so a
+/// top-level bullet starts where a paragraph does and nesting adds one marker
+/// step per level.
+///
+/// Known edge: the cell of a marker wider than one column (a five-digit ordered
+/// number) grows past that step, but the depth step does not, so a child of
+/// such an item can start left of its parent's text. The depth cap of two in
+/// `markdown.rs` keeps this out of reach for real lists.
+pub(crate) fn list_item_indent(theme: &Theme, depth: usize) -> Pixels {
+    conversation::list_marker_width(theme) * depth as f32
+}
+
+/// Bullet / numbered item whose marker sits in a fixed column at the row's
+/// left edge, with the text indented one column and wrapping there. GFM task
 /// items swap the marker for a checkbox and mute checked text.
 pub(crate) fn render_list_item(
     item: &ListItem,
@@ -922,7 +970,10 @@ pub(crate) fn render_list_item(
             };
             Role::Prose
                 .of(&theme)
-                .apply(div().text_color(if item.ordered {
+                // An ordered marker can be wider than the one-column cell
+                // ("10.", "100."); nowrap keeps it on one line and the cell's
+                // `min_w` lets it push the text instead of overdrawing it.
+                .apply(div().whitespace_nowrap().text_color(if item.ordered {
                     theme.text_primary
                 } else {
                     theme.text_muted
@@ -942,11 +993,15 @@ pub(crate) fn render_list_item(
         .min_w_0()
         .flex()
         .items_start()
-        .pl(conversation::list_marker_width(&theme) * (1. + item.depth as f32))
+        // Codex and Cursor hang the marker at the measure's left edge and
+        // indent only the text; nesting adds one marker step per level.
+        .pl(list_item_indent(&theme, item.depth))
         .child(
             div()
                 .flex_none()
-                .w(conversation::list_marker_width(&theme))
+                // One marker column by default; a wider ordered marker grows
+                // the cell rather than wrapping or overdrawing the item text.
+                .min_w(conversation::list_marker_width(&theme))
                 .flex()
                 .items_center()
                 .justify_start()

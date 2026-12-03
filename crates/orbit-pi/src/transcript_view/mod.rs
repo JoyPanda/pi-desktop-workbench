@@ -85,6 +85,19 @@ use crate::transcript::{ChatMessage, Step, SummaryRow, ToolCall, ToolFacts};
 mod tests {
     use super::*;
     use crate::markdown::inline_spans;
+    use crate::theme::tokens::conversation;
+
+    /// The prose column a transcript row offers at `width`: the row minus its
+    /// horizontal inset ([`DynamicSpacing::Base20`] on each side, see
+    /// `rows.rs`), capped at the reading measure. Takes the theme under test,
+    /// not a fixed one: the inset scales with the UI font size and the density,
+    /// so a fixed theme would keep passing a stale expectation once either
+    /// changes. Written from the token, not as a literal `40.`, for the same
+    /// reason.
+    fn prose_column_at(theme: &Theme, width: f32) -> gpui::Pixels {
+        let pad = DynamicSpacing::Base20.px(theme) * 2.;
+        (px(width) - pad).max(px(0.)).min(px(CONTENT_MAX_WIDTH))
+    }
 
     #[test]
     fn conversation_measure_keeps_aside_on_the_ui_scale() {
@@ -128,6 +141,255 @@ mod tests {
             table_breakout_for(gpui::px(2400.), &theme).column_width,
             gpui::px(CONTENT_MAX_WIDTH)
         );
+    }
+
+    /// Agent markdown never outgrows the text size the reader set: on the
+    /// transcript's rows and in the subagent dock every heading paints the body
+    /// step, whatever the authored h1–h4 ladder says. A document the reader
+    /// opened keeps that ladder.
+    #[test]
+    fn agent_headings_cap_at_the_body_step_where_documents_keep_the_ladder() {
+        let theme = Theme::dark();
+        for level in 1..=6 {
+            assert_eq!(
+                heading_step(&theme, level, Headings::Capped),
+                (gpui::px(14.), gpui::px(24.)),
+                "h{level} is the body step on an agent surface"
+            );
+            assert_eq!(
+                heading_step(&theme, level, Headings::Authored),
+                theme.heading_px(level),
+                "h{level} keeps its authored step in a document"
+            );
+        }
+        assert_eq!(theme.heading_px(1), (gpui::px(20.), gpui::px(28.)));
+        // The cap rides the body step, not the UI setting directly: a theme
+        // that authors a larger body raises it, a theme that authors a smaller
+        // one lowers it (the reader's setting only scales the default body).
+        let large = Theme::dark().with_ui(crate::theme::UiPrefs {
+            ui_font_size: 20.,
+            ..crate::theme::UiPrefs::default()
+        });
+        for level in 1..=6 {
+            assert_eq!(
+                heading_step(&large, level, Headings::Capped),
+                (large.body_px(), large.body_line_px())
+            );
+        }
+        let mut authored = Theme::dark();
+        authored.type_scale.body = 18.;
+        authored.type_scale.body_line = 26.;
+        assert_eq!(
+            heading_step(&authored, 1, Headings::Capped),
+            (gpui::px(18.), gpui::px(26.))
+        );
+    }
+
+    /// The two heading policies reach the block renderer: a document paints
+    /// h1 on its authored 28px line box, the dock paints it on the body's 24.
+    /// A helper-only assertion would stay green if the renderer re-inlined
+    /// `type_scale.h1`.
+    #[gpui::test]
+    fn the_heading_policy_reaches_the_painted_line_box(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
+        let expanded: ExpandedBlocks = Rc::new(RefCell::new(HashSet::new()));
+        let copied: CopiedSections = Rc::new(RefCell::new(HashMap::new()));
+
+        struct HeadingDocView {
+            theme: Theme,
+            expanded: ExpandedBlocks,
+            copied: CopiedSections,
+        }
+        impl gpui::Render for HeadingDocView {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(600.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .debug_selector(|| "doc-heading".to_string())
+                            .child(render_markdown_document("# Title", self.theme)),
+                    )
+                    .child(div().debug_selector(|| "agent-heading".to_string()).child(
+                        render_subagent_markdown(
+                            "# Title",
+                            0,
+                            self.theme,
+                            self.expanded.clone(),
+                            self.copied.clone(),
+                            None,
+                        ),
+                    ))
+            }
+        }
+
+        let view = cx.update(|_, cx| {
+            cx.new(|_| HeadingDocView {
+                theme,
+                expanded,
+                copied,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(600.), px(400.)),
+            move |_, _| view.clone().into_any_element(),
+        );
+        let doc = cx.debug_bounds("doc-heading").expect("document heading");
+        let agent = cx.debug_bounds("agent-heading").expect("agent heading");
+        assert_eq!(doc.size.height, theme.heading_px(1).1);
+        assert_eq!(agent.size.height, theme.body_line_px());
+        assert!(agent.size.height < doc.size.height);
+    }
+
+    /// The list geometry as painted: a top-level marker sits on the prose
+    /// column's left edge and the item text starts one marker column in, so a
+    /// list hangs rather than shifting right of the paragraph that introduces
+    /// it. The old `1. + depth` padding put the text two columns in.
+    #[gpui::test]
+    fn list_text_hangs_one_marker_column_from_the_prose_edge(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages = test_messages();
+        // `concat!`, not `\`-continued lines: a backslash-newline strips the
+        // leading spaces that carry the nesting.
+        messages.borrow_mut()[0].steps[0].text = concat!(
+            "Intro paragraph.\n\n",
+            "- first item\n",
+            "- second item\n",
+            "  - nested item\n",
+            "    - deep item\n",
+            "- [x] done task\n",
+            "- [ ] open task\n\n",
+            "9. nine\n",
+            "10. ten",
+        )
+        .into();
+        let scroller = MessageScrollerState::new(messages.borrow().len());
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller,
+                main_width: px(1400.),
+                open_work: false,
+                live: false,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(1400.), px(1200.)),
+            |_, _| view.clone().into_any_element(),
+        );
+
+        let marker = conversation::list_marker_width(&theme::Theme::for_id(theme::ThemeKey::ORBIT));
+        let bounds = |text: &str| {
+            state
+                .borrow()
+                .blocks
+                .iter()
+                .find(|block| block.text.as_ref() == text)
+                .unwrap_or_else(|| panic!("{text} painted"))
+                .bounds
+        };
+        let line = theme::Theme::for_id(theme::ThemeKey::ORBIT).body_line_px();
+        let intro = bounds("Intro paragraph.");
+        let first = bounds("first item");
+        let second = bounds("second item");
+        let nested = bounds("nested item");
+        assert_eq!(first.left(), intro.left() + marker, "hanging indent");
+        assert_eq!(second.left(), first.left(), "siblings share a column");
+        assert_eq!(nested.left(), first.left() + marker, "one step per level");
+        assert!(second.top() > first.top(), "each item gets its own line");
+        assert_eq!(nested.size.height, line, "one body line per item");
+        // Depth 2 keeps stepping: the clamp in `markdown.rs` stops at two.
+        assert_eq!(
+            bounds("deep item").left(),
+            first.left() + marker * 2.,
+            "two steps for a depth-2 item"
+        );
+        // A GFM task item swaps the marker for a checkbox in the same column,
+        // so its text stays on the bullet column.
+        assert_eq!(bounds("done task").left(), first.left(), "task text column");
+        assert_eq!(bounds("open task").left(), first.left(), "task text column");
+        assert_eq!(
+            bounds("open task").size.height,
+            line,
+            "a task stays one line"
+        );
+
+        // A marker wider than one column ("10." vs "9.") grows its own cell
+        // instead of wrapping or overdrawing the text — `w` alone overdrew it,
+        // `min_w` alone wrapped it inside the 20px cell.
+        let nine = bounds("nine");
+        let ten = bounds("ten");
+        assert_eq!(nine.left(), intro.left() + marker, "a single digit fits");
+        assert!(
+            ten.left() > intro.left() + marker,
+            "the cell grew for a two-digit marker (ten at {:?})",
+            ten.left()
+        );
+        assert_eq!(nine.size.height, line, "9. stays on one line");
+        assert_eq!(ten.size.height, line, "10. stays on one line");
+    }
+
+    /// The transcript row paints its headings on the body step, not just the
+    /// `heading_step` helper: flipping the assistant arm in `rows.rs` to
+    /// [`Headings::Authored`] fails here.
+    #[gpui::test]
+    fn transcript_rows_paint_headings_on_the_body_step(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages = test_messages();
+        messages.borrow_mut()[0].steps[0].text = "# Heading one\n\nBody line.".into();
+        let scroller = MessageScrollerState::new(messages.borrow().len());
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller,
+                main_width: px(1400.),
+                open_work: false,
+                live: false,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(1400.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+
+        let bounds = |text: &str| {
+            state
+                .borrow()
+                .blocks
+                .iter()
+                .find(|block| block.text.as_ref() == text)
+                .unwrap_or_else(|| panic!("{text} painted"))
+                .bounds
+        };
+        // The authored h1 is 20/28; the capped one is the body step.
+        assert_eq!(theme.heading_px(1).1, px(28.));
+        assert_eq!(bounds("Heading one").size.height, theme.body_line_px());
+        assert_eq!(bounds("Body line.").size.height, theme.body_line_px());
+    }
+
+    /// The indent arithmetic alone, in literals: no column offset at depth 0,
+    /// one marker column per level after it. The painted geometry is pinned by
+    /// [`list_text_hangs_one_marker_column_from_the_prose_edge`].
+    #[test]
+    fn list_markers_hang_at_the_measure_edge() {
+        let theme = Theme::dark();
+        assert_eq!(conversation::list_marker_width(&theme), gpui::px(20.));
+        assert_eq!(list_item_indent(&theme, 0), gpui::px(0.));
+        assert_eq!(list_item_indent(&theme, 1), gpui::px(20.));
+        assert_eq!(list_item_indent(&theme, 2), gpui::px(40.));
     }
 
     #[test]
@@ -3066,16 +3328,14 @@ mod tests {
         let pad = px(f32::from(DynamicSpacing::Base12.px(&theme)));
         assert_eq!(prompt_bounds.left(), prose_bounds.left() + pad);
         assert_eq!(prompt_bounds.right(), prose_bounds.right() - pad);
-        assert_eq!(
-            prose_bounds.size.width,
-            px(CONTENT_MAX_WIDTH.min(1400. - 40.))
-        );
+        assert_eq!(prose_bounds.size.width, prose_column_at(&theme, 1400.));
     }
 
     #[gpui::test]
     fn tables_fit_their_content_without_filling_the_strip_or_pane(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let prose = "Normal prose keeps its centered reading width. "
@@ -3127,7 +3387,7 @@ mod tests {
                     .bounds
             };
             let paragraph = bounds(&prose);
-            assert_eq!(paragraph.size.width, px(CONTENT_MAX_WIDTH.min(width - 40.)));
+            assert_eq!(paragraph.size.width, prose_column_at(&theme, width));
             // Short tables stay with the prose. Width follows the shaped
             // text, not the number of columns.
             for (first, last) in [("Repeated group", "New component"), ("One", "Four")] {
@@ -3193,6 +3453,7 @@ mod tests {
     fn table_stays_inside_the_prose_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let before = "Before the table, prose keeps its reading width. "
@@ -3258,7 +3519,7 @@ mod tests {
                 .find(|block| block.text.as_ref() == "Reservations")
                 .unwrap()
                 .bounds;
-            assert_eq!(before.size.width, px(CONTENT_MAX_WIDTH.min(width - 40.)));
+            assert_eq!(before.size.width, prose_column_at(&theme, width));
             assert_eq!(before.left(), after.left());
             assert_eq!(before.size.width, after.size.width);
             assert!(after.top() > last.bottom());
@@ -3280,6 +3541,7 @@ mod tests {
     fn wide_table_scrolls_inside_the_prose_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let before = "Before the wide table, prose keeps its reading width. "
@@ -3326,7 +3588,7 @@ mod tests {
         let frame = cx
             .debug_bounds("md-table-frame")
             .expect("table frame is visible");
-        assert_eq!(before.size.width, px(CONTENT_MAX_WIDTH.min(1400. - 40.)));
+        assert_eq!(before.size.width, prose_column_at(&theme, 1400.));
         assert_eq!(before.left(), after.left());
         assert_eq!(before.size.width, after.size.width);
         assert!(frame.left() >= before.left());
@@ -3341,6 +3603,7 @@ mod tests {
     fn expanded_activity_stays_inside_the_original_message_column(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         let prose = "A wrapping paragraph before the next activity group. "
@@ -3392,7 +3655,7 @@ mod tests {
                 gpui::size(px(width), px(1600.)),
                 |_, _| view.clone().into_any_element(),
             );
-            let column_width = px(CONTENT_MAX_WIDTH.min(width - 40.));
+            let column_width = prose_column_at(&theme, width);
             let column_left = (px(width) - column_width) / 2.;
             for selector in ["activity-group-0-0", "activity-group-0-1"] {
                 let bounds = cx
@@ -4039,6 +4302,7 @@ mod tests {
     ) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
         let messages = test_messages();
         messages.borrow_mut().truncate(1);
@@ -4119,10 +4383,7 @@ mod tests {
                         .iter()
                         .find(|block| block.text.as_ref() == "Continuing the investigation.")
                         .unwrap();
-                    assert_eq!(
-                        paragraph.bounds.size.width,
-                        px(CONTENT_MAX_WIDTH.min(width - 40.))
-                    );
+                    assert_eq!(paragraph.bounds.size.width, prose_column_at(&theme, width));
                 }
                 assert_eq!(scroller.item_count(), 1);
                 assert!(scroller.is_following_tail());

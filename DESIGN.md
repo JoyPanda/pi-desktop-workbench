@@ -337,7 +337,8 @@ detail tables (`18,421,842`).
 
 A three-part shell: a fixed sidebar column (200–320px, default 248px), the content
 plane, and an optional right pane. The content plane is full-bleed with a centered
-inner column (960px for reading surfaces, 1180px for data surfaces) and 20px gutters.
+inner column (768px for the conversation, 960px for form pages, 1180px for data
+surfaces) and 20px gutters.
 
 Vertical rhythm: 44px header rows with a bottom hairline, 20px between sections, 12px
 inside a section's header-to-content gap, and 6–8px between dense rows. Long lists are
