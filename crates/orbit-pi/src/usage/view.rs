@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 use gpui::{
     anchored, deferred, div, prelude::*, px, relative, AnyElement, App, Context, Anchor, Entity,
-    Font, FontFeatures, FontWeight, IntoElement, MouseButton, Render, SharedString, Window,
+    Font, FontFeatures, IntoElement, MouseButton, Render, SharedString, Window,
 };
 
 use super::aggregate::{
@@ -67,6 +67,7 @@ use crate::theme::tokens::{
     button, input, panel, picker, popover, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize,
 };
 use crate::theme::{self, Theme};
+use crate::theme::weight;
 
 /// Inner column width for a data surface (§58): wide enough for a full table,
 /// narrow enough that the eye does not have to travel a metre.
@@ -190,7 +191,7 @@ impl UsagePage {
                     .child(
                         div()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("view.usage")),
                     ),
@@ -577,7 +578,7 @@ impl UsagePage {
                     div()
                         .pr(DynamicSpacing::Base02.px(&theme))
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_muted)
                         .child(tr!("view.filters")),
                 )
@@ -1061,7 +1062,7 @@ impl UsagePage {
                 div()
                     .text_size(TextSize::Title.px(&theme))
                     .line_height(theme.ui_px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .child(title.to_string()),
             )
             .child(
@@ -1131,7 +1132,7 @@ impl UsagePage {
                     .child(
                         div()
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_muted)
                             .child(cell.label.clone()),
                     )
@@ -1139,7 +1140,7 @@ impl UsagePage {
                         div()
                             .font(num_font())
                             .text_size(theme.ui_px(24.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(tint)
                             .child(cell.value.clone()),
                     )
@@ -1836,7 +1837,7 @@ impl UsagePage {
             .child(
                 div()
                     .text_color(theme.text_muted)
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .child(tr!("view.response_time")),
             )
             .children(items.into_iter().map(|(label, value)| {
@@ -3722,7 +3723,7 @@ fn card(
                             div()
                                 .text_size(TextSize::Title.px(&theme))
                                 .line_height(theme.ui_px(20.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_primary)
                                 .child(title.to_string()),
                         )
@@ -3811,7 +3812,7 @@ where
                 .when(is_active, |tab| {
                     tab.raised_flat(theme.surface_active)
                         .text_color(theme.text_primary)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .cursor_pointer()
                 })
                 .when(!is_active && is_enabled, |tab| {
@@ -4020,6 +4021,9 @@ fn retry_note(theme: Theme) -> AnyElement {
 /// and requesting it is what stops columns from jittering as digits change.
 pub(crate) fn num_font() -> Font {
     let mut font = gpui::font(theme::ui_font_family());
+    // `gpui::font` pins weight 400; the readouts are interface text, so they
+    // follow Settings → Appearance → UI font style like the labels beside them.
+    font.weight = weight::base();
     font.features = FontFeatures(Arc::new(vec![
         ("tnum".to_string(), 1),
         ("lnum".to_string(), 1),

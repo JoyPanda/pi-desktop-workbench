@@ -11,7 +11,9 @@
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
-use gpui::{hsla, point, px, rgb, App, BoxShadow, Global, Hsla, Pixels, SharedString};
+use gpui::{
+    hsla, point, px, rgb, App, BoxShadow, FontWeight, Global, Hsla, Pixels, SharedString,
+};
 use serde_json::Value;
 
 use crate::highlight::TokenClass;
@@ -25,6 +27,10 @@ pub use registry::{bundled_keys, keys_for, load_install_themes, Chrome, ThemeKey
 /// Zed's design tokens (spacing, type, icons, buttons, elevation, motion),
 /// resolved through this theme.
 pub mod tokens;
+/// The interface's weight steps over the user's base weight (Settings →
+/// Appearance → UI font style). Re-exported here because every paint site
+/// reaches for it by that name.
+pub use tokens::weight;
 
 mod component;
 pub use component::install as install_component_theme;
@@ -333,14 +339,85 @@ impl Default for Theme {
 /// up — keeping [`Theme`] itself `Copy`. Persisted to `~/.orbit-pi/fonts.json`.
 static UI_FONT_FAMILY: RwLock<SharedString> = RwLock::new(SharedString::new_static(".ZedSans"));
 static CODE_FONT_FAMILY: RwLock<SharedString> = RwLock::new(SharedString::new_static(".ZedMono"));
+static UI_FONT_STYLE: RwLock<UiFontStyle> = RwLock::new(UiFontStyle::Regular);
 
-/// The persisted font-families payload.
+/// The base weight of interface text (Settings → Appearance → UI font style).
+///
+/// This is the weight [inherited](crate::theme::weight) by text that states no
+/// weight of its own; emphasis ([`weight::strong`]) rides one step above it so
+/// the four settings never invert the hierarchy. It is not a family: the face
+/// the user picked may not ship the requested weight, in which case the
+/// platform's CSS-weight matching paints the nearest face it has (see
+/// [`crate::theme::weight`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UiFontStyle {
+    /// Weight 400, the app's authored default.
+    #[default]
+    Regular,
+    /// Weight 100.
+    Thin,
+    /// Weight 300.
+    Light,
+    /// Weight 700.
+    Bold,
+}
+
+impl UiFontStyle {
+    /// Every choice offered in Settings → Appearance, in picker order.
+    pub const ALL: [Self; 4] = [Self::Regular, Self::Thin, Self::Light, Self::Bold];
+
+    /// The weight this style asks the UI face for.
+    pub fn weight(self) -> FontWeight {
+        match self {
+            Self::Regular => FontWeight::NORMAL,
+            Self::Thin => FontWeight::THIN,
+            Self::Light => FontWeight::LIGHT,
+            Self::Bold => FontWeight::BOLD,
+        }
+    }
+
+    /// The persisted token (also the selector's stable identity).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Regular => "regular",
+            Self::Thin => "thin",
+            Self::Light => "light",
+            Self::Bold => "bold",
+        }
+    }
+
+    /// Parse a persisted token. Unknown values fall back to `Regular`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "regular" => Some(Self::Regular),
+            "thin" => Some(Self::Thin),
+            "light" => Some(Self::Light),
+            "bold" => Some(Self::Bold),
+            _ => None,
+        }
+    }
+
+    /// The picker label. Thin / Light / Bold are face names, so the other
+    /// locales translate them as typographic terms rather than adjectives.
+    pub fn label(self) -> String {
+        match self {
+            Self::Regular => crate::i18n::translate("settings.ui_font_style_regular"),
+            Self::Thin => crate::i18n::translate("settings.ui_font_style_thin"),
+            Self::Light => crate::i18n::translate("settings.ui_font_style_light"),
+            Self::Bold => crate::i18n::translate("settings.ui_font_style_bold"),
+        }
+    }
+}
+
+/// The persisted font payload: families and the interface weight.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FontPrefs {
     /// UI face family (`.ZedSans` → bundled IBM Plex Sans by default).
     pub ui_font_family: SharedString,
     /// Code/monospace face family (`.ZedMono` → bundled Lilex by default).
     pub code_font_family: SharedString,
+    /// Base weight of interface text (`Regular` → weight 400).
+    pub ui_font_style: UiFontStyle,
 }
 
 impl Default for FontPrefs {
@@ -348,6 +425,7 @@ impl Default for FontPrefs {
         Self {
             ui_font_family: ".ZedSans".into(),
             code_font_family: ".ZedMono".into(),
+            ui_font_style: UiFontStyle::Regular,
         }
     }
 }
@@ -366,6 +444,13 @@ impl FontPrefs {
         let Ok(value) = serde_json::from_str::<Value>(&raw) else {
             return Self::default();
         };
+        Self::from_value(&value)
+    }
+
+    /// The persisted payload → preferences. Split out of [`load`](Self::load)
+    /// so the mapping — including "a file written before the style existed" —
+    /// is testable without touching the home directory.
+    fn from_value(value: &Value) -> Self {
         let mut prefs = Self::default();
         if let Some(family) = value.get("ui_font_family").and_then(Value::as_str) {
             if !family.is_empty() {
@@ -376,6 +461,13 @@ impl FontPrefs {
             if !family.is_empty() {
                 prefs.code_font_family = family.to_string().into();
             }
+        }
+        if let Some(style) = value
+            .get("ui_font_style")
+            .and_then(Value::as_str)
+            .and_then(UiFontStyle::parse)
+        {
+            prefs.ui_font_style = style;
         }
         prefs
     }
@@ -390,6 +482,7 @@ impl FontPrefs {
             serde_json::json!({
                 "ui_font_family": self.ui_font_family.to_string(),
                 "code_font_family": self.code_font_family.to_string(),
+                "ui_font_style": self.ui_font_style.as_str(),
             })
             .to_string(),
         );
@@ -410,6 +503,21 @@ pub fn code_font_family() -> SharedString {
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
+}
+
+/// Current interface font style (Settings → Appearance), readable without
+/// `cx` for the same reason the families are: transcript helpers build `Font`
+/// values without an app handle.
+pub fn ui_font_style() -> UiFontStyle {
+    *UI_FONT_STYLE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The weight interface text inherits: the style preference as a
+/// [`FontWeight`]. Code surfaces pin their own weight and do not read this.
+pub fn ui_font_weight() -> FontWeight {
+    ui_font_style().weight()
 }
 
 /// A bundled face whose closed settings chip uses a friendlier label than
@@ -605,6 +713,7 @@ pub fn font_prefs() -> FontPrefs {
     FontPrefs {
         ui_font_family: ui_font_family(),
         code_font_family: code_font_family(),
+        ui_font_style: ui_font_style(),
     }
 }
 
@@ -890,10 +999,13 @@ pub fn init(cx: &mut App) {
     let prefs = FontPrefs::load();
     *UI_FONT_FAMILY
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_family;
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_family.clone();
     *CODE_FONT_FAMILY
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.code_font_family;
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.code_font_family.clone();
+    *UI_FONT_STYLE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_style;
 }
 
 /// Current theme. Panics if [`init`] has not run.
@@ -921,15 +1033,21 @@ pub fn reduce_motion(cx: &App) -> bool {
     get(cx).ui.reduce_motion
 }
 
-/// Apply new UI / code font families to the statics and persist them.
-pub fn set_font_prefs(prefs: FontPrefs) {
+/// Apply new UI / code font families and the interface weight to the statics,
+/// persist them, and repaint every window — the values live outside the theme
+/// global, so nothing else would notify the surfaces that read them.
+pub fn set_font_prefs(cx: &mut App, prefs: FontPrefs) {
     *UI_FONT_FAMILY
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_family.clone();
     *CODE_FONT_FAMILY
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.code_font_family.clone();
+    *UI_FONT_STYLE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_style;
     prefs.persist();
+    cx.refresh_windows();
 }
 
 /// Apply new UI customization (language / font sizes), persist it, and
@@ -953,6 +1071,66 @@ pub fn set_ui_prefs(cx: &mut App, ui: UiPrefs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_font_style_round_trips_through_its_token() {
+        for style in UiFontStyle::ALL {
+            assert_eq!(UiFontStyle::parse(style.as_str()), Some(style));
+        }
+        // A hand-edited or older file must not fail to load.
+        assert_eq!(UiFontStyle::parse(" Bold "), Some(UiFontStyle::Bold));
+        assert_eq!(UiFontStyle::parse("hairline"), None);
+        assert_eq!(UiFontStyle::default(), UiFontStyle::Regular);
+        assert_eq!(UiFontStyle::Regular.weight(), FontWeight::NORMAL);
+
+        let weights: Vec<f32> = UiFontStyle::ALL
+            .iter()
+            .map(|style| style.weight().0)
+            .collect();
+        let mut sorted = weights.clone();
+        sorted.sort_by(f32::total_cmp);
+        sorted.dedup();
+        assert_eq!(sorted.len(), weights.len(), "each row asks for its own weight");
+        assert_eq!(weights, [400., 100., 300., 700.]);
+    }
+
+    /// `usWeightClass` maps onto the persisted token and back, and a file
+    /// written before the setting existed (or hand-edited to nonsense) loads
+    /// as `Regular` rather than losing the families beside it.
+    #[test]
+    fn font_prefs_read_the_style_beside_the_families() {
+        let full = serde_json::json!({
+            "ui_font_family": "Inter",
+            "code_font_family": "JetBrains Mono",
+            "ui_font_style": "light",
+        });
+        let prefs = FontPrefs::from_value(&full);
+        assert_eq!(prefs.ui_font_family.as_ref(), "Inter");
+        assert_eq!(prefs.code_font_family.as_ref(), "JetBrains Mono");
+        assert_eq!(prefs.ui_font_style, UiFontStyle::Light);
+
+        // A payload from before the setting: families survive, style defaults.
+        let older = serde_json::json!({
+            "ui_font_family": "Fixel Text",
+            "code_font_family": "Lilex",
+        });
+        let prefs = FontPrefs::from_value(&older);
+        assert_eq!(prefs.ui_font_family.as_ref(), "Fixel Text");
+        assert_eq!(prefs.ui_font_style, UiFontStyle::Regular);
+
+        // An unknown token is not an error: it falls back to the default.
+        let unknown = serde_json::json!({ "ui_font_style": "hairline" });
+        assert_eq!(
+            FontPrefs::from_value(&unknown).ui_font_style,
+            UiFontStyle::Regular
+        );
+        // An empty family is ignored instead of blanking the face.
+        let empty = serde_json::json!({ "ui_font_family": "" });
+        assert_eq!(
+            FontPrefs::from_value(&empty).ui_font_family.as_ref(),
+            ".ZedSans"
+        );
+    }
 
     #[test]
     fn installed_font_names_drop_hidden_families_and_case_duplicates() {

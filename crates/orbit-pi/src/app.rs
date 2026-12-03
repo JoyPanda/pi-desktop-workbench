@@ -4199,6 +4199,8 @@ enum SettingsSelect {
     SpacingDensity,
     UiFontFamily,
     CodeFontFamily,
+    /// The base weight of interface text (Settings → Appearance).
+    UiFontStyle,
     BackdropCell,
     BackdropFade,
     /// The model the auto-title extension asks (Settings → Agent).

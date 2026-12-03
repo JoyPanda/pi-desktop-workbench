@@ -16,7 +16,7 @@ use crate::app::{
 use chrono::Datelike;
 use gpui::{
     anchored, deferred, div, point, prelude::*, px, AnyElement, App, Anchor, ElementId, Entity,
-    FontWeight, IntoElement, MouseButton, MouseDownEvent, SharedString, Window,
+    IntoElement, MouseButton, MouseDownEvent, SharedString, Window,
 };
 
 use super::format;
@@ -30,6 +30,7 @@ use crate::theme::tokens::{
     context_menu, input, list, picker, popover, ButtonSize, DynamicSpacing, IconSize, TextSize,
 };
 use crate::theme::Theme;
+use crate::theme::weight;
 use crate::{app::icon, composer::ComposerInput};
 
 /// Every trigger on the filter bar and under the tables — filter chips, the
@@ -261,8 +262,8 @@ fn row(
                 .child(
                     div()
                         .truncate()
-                        .font_weight(FontWeight::NORMAL)
-                        .when(selected, |text| text.font_weight(FontWeight::SEMIBOLD))
+                        .font_weight(weight::base())
+                        .when(selected, |text| text.font_weight(weight::strong()))
                         .text_color(if highlighted || selected {
                             theme.text_primary
                         } else {
@@ -273,7 +274,7 @@ fn row(
                 .children(sub.map(|sub| {
                     div()
                         .truncate()
-                        .font_weight(FontWeight::NORMAL)
+                        .font_weight(weight::base())
                         .text_size(TextSize::Small.px(&theme))
                         .text_color(theme.text_muted)
                         .child(sub.to_string())
@@ -914,7 +915,7 @@ fn calendar(page: &UsagePage, cx: &mut gpui::Context<UsagePage>, theme: Theme) -
                 .flex()
                 .justify_center()
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(dt.format("%B %Y").to_string()),
         )

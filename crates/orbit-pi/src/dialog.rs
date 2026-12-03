@@ -13,7 +13,7 @@
 
 use gpui::{
     deferred, div, point, prelude::*, px, AnyElement, App, Context, ElementId, Entity, FocusHandle,
-    Focusable, FontWeight, IntoElement, MouseButton, MouseDownEvent, Render, ScrollHandle,
+    Focusable, IntoElement, MouseButton, MouseDownEvent, Render, ScrollHandle,
     SharedString, Window,
 };
 
@@ -22,6 +22,7 @@ use crate::theme::tokens::{
     button, input, list_item, modal, ButtonSize, DynamicSpacing, StyledExt, TextSize,
 };
 use crate::theme::{self, Theme};
+use crate::theme::weight;
 
 /// Card width — a question plus its options without owning the window.
 const CARD_W: f32 = 560.;
@@ -353,7 +354,7 @@ impl Render for Dialog {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_muted)
                     .child(SharedString::from("Question")),
             )
@@ -362,7 +363,7 @@ impl Render for Dialog {
                     .whitespace_normal()
                     .text_size(modal::HEADLINE.px(&theme))
                     .line_height(modal::HEADLINE.line_height(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(SharedString::from(self.request.title.clone())),
             );
@@ -574,7 +575,7 @@ impl Dialog {
                     .justify_center()
                     .cursor_pointer()
                     .text_size(TextSize::Default.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .on_hover({
                         let this = this.clone();
                         move |hovering, _, cx| {

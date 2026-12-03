@@ -7,7 +7,6 @@ use gpui::{
     App,
     DispatchPhase,
     ElementId,
-    FontWeight,
     Pixels,
     ScrollDelta,
     ScrollHandle,
@@ -27,6 +26,7 @@ use crate::theme::tokens::{
     IconSize,
     conversation::{self, Role},
 };
+use crate::theme::weight;
 use crate::transcript::Step;
 
 use super::code::{code_run, mono_font};
@@ -245,7 +245,7 @@ pub(crate) fn render_thinking_body(
                                         div()
                                             .min_w_0()
                                             .truncate()
-                                            .font_weight(FontWeight::NORMAL)
+                                            .font_weight(weight::base())
                                             .text_color(theme.text_muted),
                                     )
                                     .child(timing),

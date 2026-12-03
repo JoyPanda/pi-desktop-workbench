@@ -301,6 +301,11 @@ const SETTINGS_SEARCH_INDEX: &[(SettingsSection, &str, &str)] = &[
     ),
     (
         SettingsSection::Appearance,
+        "settings.ui_font_style",
+        "font weight style thin light bold regular",
+    ),
+    (
+        SettingsSection::Appearance,
         "settings.code_font",
         "font code mono typeface",
     ),
@@ -500,7 +505,7 @@ impl OrbitApp {
                                 .child(
                                     div()
                                         .text_size(TextSize::Default.px(&theme))
-                                        .font_weight(weight::FUNCTIONAL)
+                                        .font_weight(weight::strong())
                                         .text_color(theme.text_secondary)
                                         .child(tr!("settings.back")),
                                 ),
@@ -522,7 +527,7 @@ impl OrbitApp {
                             .child(
                                 div()
                                     .text_size(TextSize::XSmall.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_muted)
                                     .child(tr!("settings.settings")),
                             ),
@@ -594,7 +599,7 @@ impl OrbitApp {
                                         ))
                                         .child(
                                             div()
-                                                .font_weight(weight::FUNCTIONAL)
+                                                .font_weight(weight::strong())
                                                 .text_color(if selected {
                                                     theme.selection_fg
                                                 } else {
@@ -638,7 +643,7 @@ impl OrbitApp {
                             .child(
                                 div()
                                     .text_size(TextSize::Small.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_muted)
                                     .child(tr!("app.name")),
                             )
@@ -916,7 +921,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Title.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .line_height(BufferLineHeight::Standard.relative())
                     .text_color(theme.text_primary)
                     .child(title.to_string()),
@@ -1160,7 +1165,7 @@ impl OrbitApp {
         ))
         .child(
             div()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(if self.models_favorites_only {
                     theme.text_primary
                 } else {
@@ -1196,7 +1201,7 @@ impl OrbitApp {
             ))
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_secondary)
                     .child(tr!("settings.models_update")),
             );
@@ -1508,7 +1513,7 @@ impl OrbitApp {
                                     .min_w_0()
                                     .truncate()
                                     .text_size(TextSize::Small.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_secondary)
                                     .child(crate::providers::provider_display_name(&provider)),
                             )
@@ -1619,7 +1624,7 @@ impl OrbitApp {
                     .flex()
                     .items_center()
                     .text_size(TextSize::XSmall.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(meta_ink)
                     .child(tr!(
                         "settings.n_ctx",
@@ -1646,7 +1651,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::XSmall.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("settings.active")),
                     ),
@@ -1662,7 +1667,7 @@ impl OrbitApp {
                     .opacity(0.)
                     .group_hover("model-card", |s| s.opacity(1.))
                     .text_size(TextSize::XSmall.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_muted)
                     .child(tr!("settings.set_active")),
             );
@@ -1715,7 +1720,7 @@ impl OrbitApp {
                             .min_w_0()
                             .truncate()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(model.name.clone()),
                     )
@@ -1974,7 +1979,7 @@ impl OrbitApp {
                             .child(
                                 div()
                                     .text_size(TextSize::Default.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_primary)
                                     .truncate()
                                     .child(package.name.clone()),
@@ -2156,7 +2161,7 @@ impl OrbitApp {
             ButtonSize::Large,
         )
         .cursor_pointer()
-        .font_weight(FontWeight::SEMIBOLD);
+        .font_weight(weight::strong());
         chip = if active {
             chip.raised(theme.surface_active, &theme)
                 .text_color(theme.text_primary)
@@ -2198,7 +2203,7 @@ impl OrbitApp {
         let base = button_frame(div().id(ElementId::Name(id.into())), &theme, button_size)
             .group(BUTTON_GROUP)
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD);
+            .font_weight(weight::strong());
         let (button, icon_color) = if primary {
             (
                 base.raised(theme.action, &theme)
@@ -2258,7 +2263,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Default.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(title.to_string()),
             )
@@ -2320,7 +2325,7 @@ impl OrbitApp {
             .child(refresh_icon)
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_secondary)
                     .child(tr!("settings.refresh")),
             );
@@ -2343,7 +2348,7 @@ impl OrbitApp {
             ))
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.action_fg)
                     .child(tr!("settings.add_provider")),
             );
@@ -2450,7 +2455,7 @@ impl OrbitApp {
                             .child(
                                 div()
                                     .text_size(TextSize::Small.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_primary)
                                     .child(tr!("settings.credentials_changed")),
                             )
@@ -2511,7 +2516,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("settings.no_providers_match")),
                     )
@@ -2570,7 +2575,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(title.to_string()),
                     )
@@ -2812,7 +2817,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(tint)
                             .child(headline),
                     ),
@@ -2847,7 +2852,7 @@ impl OrbitApp {
                         div()
                             .font_family(theme::code_font_family())
                             .text_size(theme.code_px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(device.user_code.clone()),
                     )
@@ -2985,7 +2990,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::XSmall.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_muted)
                     .child(tr!("settings.usage")),
             );
@@ -3212,7 +3217,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(status_color)
                     .child(status_label),
             );
@@ -3232,7 +3237,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .truncate()
                             .child(view.name.clone()),
@@ -3609,7 +3614,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::XSmall.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(fg)
                     .child(label.to_string()),
             )
@@ -3636,7 +3641,7 @@ impl OrbitApp {
         )
         .group(BUTTON_GROUP)
         .cursor_pointer()
-        .font_weight(FontWeight::SEMIBOLD);
+        .font_weight(weight::strong());
         button = match style {
             ProviderButtonStyle::Primary => button
                 .raised(theme.action, &theme)
@@ -3820,7 +3825,7 @@ impl OrbitApp {
                         div()
                             .text_size(modal::HEADLINE.px(&theme))
                             .line_height(modal::HEADLINE.line_height(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("settings.usage_for", name = view.name)),
                     )
@@ -3910,7 +3915,7 @@ impl OrbitApp {
                     .gap(input::gap(&theme))
                     .child(
                         input_label(field_label, &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(
@@ -4032,7 +4037,7 @@ impl OrbitApp {
                         div()
                             .text_size(modal::HEADLINE.px(&theme))
                             .line_height(modal::HEADLINE.line_height(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("settings.api_key_for", name = editor.provider_name)),
                     )
@@ -4127,7 +4132,7 @@ impl OrbitApp {
                 .gap(input::gap(&theme))
                 .child(
                     input_label(label.to_string(), &theme)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_secondary),
                 )
                 .child(
@@ -4206,7 +4211,7 @@ impl OrbitApp {
                 .gap(input::gap(&theme))
                 .child(
                     input_label(tr!("settings.provider_id"), &theme)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_secondary),
                 )
                 .child(
@@ -4256,7 +4261,7 @@ impl OrbitApp {
                     .gap(input::gap(&theme))
                     .child(
                         input_label(tr!("settings.api_type"), &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(api_chips),
@@ -4304,7 +4309,7 @@ impl OrbitApp {
                         div()
                             .text_size(modal::HEADLINE.px(&theme))
                             .line_height(modal::HEADLINE.line_height(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(if editing {
                                 tr!("settings.configure_provider")
@@ -4381,7 +4386,7 @@ impl OrbitApp {
                 })
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.action_fg)
                         .child(if editing {
                             tr!("settings.save_changes")
@@ -4471,7 +4476,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::XSmall.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_muted)
                             .child(label.to_uppercase()),
                     )
@@ -4543,7 +4548,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(title.to_string()),
                     )
@@ -4604,7 +4609,7 @@ impl OrbitApp {
             .border_1()
             .border_color(theme.border)
             .raised(theme.surface_elevated, &theme)
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .text_color(theme.text_secondary)
             .cursor_pointer()
             .hover(|s| s.raised(theme.surface_hover, &theme))
@@ -5142,7 +5147,7 @@ impl OrbitApp {
                     div()
                         .px(DynamicSpacing::Base04.px(&theme))
                         .text_size(TextSize::XSmall.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_muted)
                         .child(tr!("settings.recent_stderr")),
                 )
@@ -5525,7 +5530,7 @@ impl OrbitApp {
                     ButtonSize::Medium,
                     SegmentPosition::at(index, modes.len()),
                 )
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .cursor_pointer()
                 .when(active, |b| {
                     b.raised_flat(theme.surface_active)
@@ -5577,7 +5582,7 @@ impl OrbitApp {
                             ButtonSize::Medium,
                             SegmentPosition::at(index, count),
                         )
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .cursor_pointer()
                         .when(active, |b| {
                             b.border_color(theme.border)
@@ -5940,7 +5945,7 @@ impl OrbitApp {
         let mut button = button_frame(div().id(id), &theme, ButtonSize::Medium)
             .group(BUTTON_GROUP)
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD);
+            .font_weight(weight::strong());
         if primary {
             button = button
                 .raised(theme.action, &theme)
@@ -6042,6 +6047,13 @@ impl OrbitApp {
                             this.clone(),
                             cx,
                         )),
+                    ),
+                    self.setting_row(
+                        theme,
+                        &tr!("settings.ui_font_style"),
+                        Some(&tr!("settings.ui_font_style_description")),
+                        None,
+                        Some(self.font_style_select(theme, this.clone(), cx)),
                     ),
                     self.setting_row(
                         theme,
@@ -6299,7 +6311,7 @@ impl OrbitApp {
                             ButtonSize::Medium,
                             SegmentPosition::at(index, count),
                         )
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .cursor_pointer()
                         .when(active, |b| {
                             b.border_color(theme.border)
@@ -6345,7 +6357,7 @@ impl OrbitApp {
                 .child(
                     div()
                         .text_size(TextSize::XSmall.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_muted)
                         .child(label.to_uppercase()),
                 )
@@ -6369,7 +6381,7 @@ impl OrbitApp {
                 div()
                     .font_family(theme::ui_font_family())
                     .text_size(TextSize::Title.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("settings.new_task")),
             )
@@ -6388,6 +6400,10 @@ impl OrbitApp {
                 .items_center()
                 .gap(DynamicSpacing::Base06.px(&theme))
                 .font_family(theme::code_font_family())
+                // The sample mirrors the real terminal, which pins its own
+                // weight: a preview that followed the UI style would show
+                // bold prompt text the terminal would never paint.
+                .font_weight(weight::code())
                 .text_size(theme.term_px(13.))
                 .child(div().text_color(theme.success).child("$"))
                 .child(div().text_color(theme.code_text).child(command.to_string()));
@@ -6794,6 +6810,35 @@ impl OrbitApp {
         )
     }
 
+    /// Appearance → "UI font style": the base weight interface text
+    /// inherits. The list is fixed rather than filtered by what the chosen
+    /// face ships, so the four names stay stable; a face without that weight
+    /// paints its nearest one (the platform rule documented on
+    /// [`theme::UiFontStyle`]).
+    pub(super) fn font_style_select(
+        &self,
+        theme: Theme,
+        this: Entity<OrbitApp>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        use crate::theme::UiFontStyle;
+        let current = theme::ui_font_style();
+        let selected = UiFontStyle::ALL
+            .iter()
+            .position(|style| *style == current)
+            .unwrap_or(0);
+        self.select_control(
+            "ui-font-style-select",
+            SettingsSelect::UiFontStyle,
+            current.label(),
+            UiFontStyle::ALL.iter().map(|style| style.label()).collect(),
+            selected,
+            theme,
+            this,
+            cx,
+        )
+    }
+
     /// The percentage / px preset dropdowns in the type & density board.
     pub(super) fn preset_select(
         &self,
@@ -6818,6 +6863,7 @@ impl OrbitApp {
             | SettingsSelect::AccentColor
             | SettingsSelect::Theme(_)
             | SettingsSelect::UiFontFamily
+            | SettingsSelect::UiFontStyle
             | SettingsSelect::CodeFontFamily
             | SettingsSelect::BackdropCell
             | SettingsSelect::BackdropFade
@@ -7383,7 +7429,16 @@ impl OrbitApp {
                     SettingsSelect::CodeFontFamily => prefs.code_font_family = family,
                     _ => unreachable!(),
                 }
-                theme::set_font_prefs(prefs);
+                theme::set_font_prefs(cx, prefs);
+                return true;
+            }
+            SettingsSelect::UiFontStyle => {
+                let Some(style) = crate::theme::UiFontStyle::ALL.get(ix).copied() else {
+                    return true;
+                };
+                let mut prefs = theme::font_prefs();
+                prefs.ui_font_style = style;
+                theme::set_font_prefs(cx, prefs);
                 return true;
             }
             SettingsSelect::TitleModel => {
@@ -7529,6 +7584,7 @@ impl OrbitApp {
             SettingsSelect::Theme(_)
             | SettingsSelect::AccentColor
             | SettingsSelect::UiFontFamily
+            | SettingsSelect::UiFontStyle
             | SettingsSelect::CodeFontFamily
             | SettingsSelect::BackdropCell
             | SettingsSelect::BackdropFade

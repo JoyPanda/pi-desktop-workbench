@@ -737,13 +737,85 @@ pub mod picker {
     }
 }
 
-/// Functional text weight: controls read a step heavier than body prose so
-/// buttons, chips, menu rows and titles scan as controls, not paragraph text.
-/// SemiBold, not Medium: the bundled UI face (IBMPlexSans) ships only 400/600,
-/// so a 500 request falls back to Regular and the bold would be invisible.
+/// Functional text weight: the interface's three steps over the user's base
+/// weight (Settings → Appearance → UI font style).
+///
+/// The base is what plain text inherits; every step above it is derived from
+/// the base rather than pinned, so the four settings never invert the
+/// hierarchy — a `Bold` base lifts emphasis too, instead of painting 700 body
+/// text under 600 labels. At the default `Regular` base the mapping is
+/// `NORMAL / MEDIUM / SEMIBOLD / BOLD` exactly — the weights the app already
+/// asked for — so the only painter that moves is bold prose, which now finds
+/// the Bold face the bundle gained instead of falling through to SemiBold.
+///
+/// Semibold, not medium, is the emphasis floor: the bundled UI face ships only
+/// 400/600 (plus the Thin/Light/Bold faces added with the setting), so a 500
+/// request falls back to Regular and the emphasis would be invisible. The same
+/// nearest-face rule is why `heavy` climbs past 800 once the base is already
+/// bold (900, which lands on the 700 face): the platform paints the closest
+/// face it has and never synthesizes one.
 pub mod weight {
-    /// Buttons, chips, menu rows, tab labels, status items.
-    pub const FUNCTIONAL: gpui::FontWeight = gpui::FontWeight::SEMIBOLD;
+    use gpui::FontWeight;
+
+    /// Body text: the interface's base weight.
+    pub fn base() -> FontWeight {
+        crate::theme::ui_font_weight()
+    }
+
+    /// Chips and other "medium" roles: never lighter than medium, never
+    /// lighter than the surrounding body text.
+    pub fn medium() -> FontWeight {
+        medium_for(base())
+    }
+
+    /// Buttons, chips, menu rows, tab labels, status items: one step above
+    /// body text, floored at semibold.
+    pub fn strong() -> FontWeight {
+        strong_for(base())
+    }
+
+    /// Bold inside prose (markdown `**x**`): two steps above body text,
+    /// floored at bold.
+    pub fn heavy() -> FontWeight {
+        heavy_for(base())
+    }
+
+    /// Code ink: pinned, never following the UI font style. The mono faces
+    /// ship 400/700 only, so an inherited 700 would paint diff rows and file
+    /// viewers bold while the code runs beside them stayed regular.
+    pub fn code() -> FontWeight {
+        FontWeight::NORMAL
+    }
+
+    /// [`medium`] for an explicit base, so the mapping is testable without
+    /// installing the global preference.
+    pub fn medium_for(base: FontWeight) -> FontWeight {
+        if base > FontWeight::MEDIUM {
+            base
+        } else {
+            FontWeight::MEDIUM
+        }
+    }
+
+    /// [`strong`] for an explicit base.
+    pub fn strong_for(base: FontWeight) -> FontWeight {
+        let step = FontWeight(base.0 + 100.);
+        if step > FontWeight::SEMIBOLD {
+            step
+        } else {
+            FontWeight::SEMIBOLD
+        }
+    }
+
+    /// [`heavy`] for an explicit base.
+    pub fn heavy_for(base: FontWeight) -> FontWeight {
+        let step = FontWeight(strong_for(base).0 + 100.);
+        if step > FontWeight::BOLD {
+            step
+        } else {
+            FontWeight::BOLD
+        }
+    }
 }
 
 // ── Popovers + menus (`popover.rs`, `popover_menu.rs`, `context_menu.rs`) ─
@@ -1474,18 +1546,22 @@ pub mod conversation {
                 line_height: size.line_height(theme),
                 weight,
             };
+            // UI roles ride the user's base weight; code ink does not, because
+            // the mono faces ship 400/700 only and thin code is unreadable.
+            let base = super::weight::base();
+            let strong = super::weight::strong();
             match self {
                 Self::Prose => TextRole {
                     size: theme.body_px(),
                     line_height: theme.body_line_px(),
-                    weight: FontWeight::NORMAL,
+                    weight: base,
                 },
-                Self::Body => step(TextSize::Default, FontWeight::NORMAL),
-                Self::BodyStrong => step(TextSize::Default, FontWeight::SEMIBOLD),
+                Self::Body => step(TextSize::Default, base),
+                Self::BodyStrong => step(TextSize::Default, strong),
                 Self::Aside => TextRole {
                     size: theme.aside_px(),
                     line_height: theme.aside_line_px(),
-                    weight: FontWeight::NORMAL,
+                    weight: base,
                 },
                 Self::Output => {
                     // gpui-base `sm` is 14/20; the line rides the size so the
@@ -1494,11 +1570,11 @@ pub mod conversation {
                     TextRole {
                         size,
                         line_height: size * (20. / 14.),
-                        weight: FontWeight::NORMAL,
+                        weight: base,
                     }
                 }
-                Self::Label => step(TextSize::Small, FontWeight::SEMIBOLD),
-                Self::Chip => step(TextSize::Small, FontWeight::MEDIUM),
+                Self::Label => step(TextSize::Small, strong),
+                Self::Chip => step(TextSize::Small, super::weight::medium()),
                 Self::Mono => TextRole {
                     size: theme.code_block_px(),
                     line_height: theme.code_block_line_px(),
@@ -1967,6 +2043,9 @@ mod tests {
         let prose = conversation::Role::Prose.of(&theme);
         assert!(close(prose.size, 14.));
         assert!(close(prose.line_height, 24.));
+        // `Regular` is the installed base, so the authored weights are what
+        // the roles must resolve to; written as literals, not as `weight::*`,
+        // because the helpers are what these assertions are checking.
         assert_eq!(prose.weight, gpui::FontWeight::NORMAL);
         // gpui-base `xs` is 12/16, and it is the chip and label step.
         for role in [conversation::Role::Chip, conversation::Role::Label] {
@@ -1974,7 +2053,10 @@ mod tests {
             assert!(close(resolved.size, 12.));
             assert!(close(resolved.line_height, 16.));
         }
-        assert_eq!(conversation::Role::Chip.of(&theme).weight, gpui::FontWeight::MEDIUM);
+        assert_eq!(
+            conversation::Role::Chip.of(&theme).weight,
+            gpui::FontWeight::MEDIUM
+        );
         // Tool output rides gpui-base `sm` (14/20), the owner's alignment.
         let output = conversation::Role::Output.of(&theme);
         assert!(close(output.size, 14.));
@@ -1988,6 +2070,39 @@ mod tests {
         let mono = conversation::Role::Mono.of(&theme);
         assert!(close(mono.size, 13.));
         assert!(close(mono.line_height, 20.));
+    }
+
+    #[test]
+    fn weight_steps_never_invert_against_the_base() {
+        use gpui::FontWeight;
+
+        use super::weight::{heavy_for, medium_for, strong_for};
+
+        // Regular is the authored default, so every step has to land on the
+        // weight the app shipped with before the setting existed.
+        assert_eq!(strong_for(FontWeight::NORMAL), FontWeight::SEMIBOLD);
+        assert_eq!(heavy_for(FontWeight::NORMAL), FontWeight::BOLD);
+        assert_eq!(medium_for(FontWeight::NORMAL), FontWeight::MEDIUM);
+
+        // Thinner than regular: the body thins, emphasis holds at its floor,
+        // which is what keeps labels readable under a hairline body.
+        for base in [FontWeight::THIN, FontWeight::LIGHT] {
+            assert_eq!(strong_for(base), FontWeight::SEMIBOLD, "{base}");
+            assert_eq!(heavy_for(base), FontWeight::BOLD, "{base}");
+        }
+
+        // Bold body text must not out-weigh the labels above it: emphasis
+        // climbs with the base instead of being pinned under it.
+        for base in [
+            FontWeight::THIN,
+            FontWeight::LIGHT,
+            FontWeight::NORMAL,
+            FontWeight::BOLD,
+        ] {
+            assert!(strong_for(base) > base, "{base}");
+            assert!(heavy_for(base) > strong_for(base), "{base}");
+            assert!(medium_for(base) >= base, "{base}");
+        }
     }
 
     #[test]

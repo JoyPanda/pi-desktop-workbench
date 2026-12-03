@@ -1,6 +1,7 @@
 use super::helpers::*;
 use super::*;
 use crate::theme::tokens::{toast as toast_tokens, IconSize};
+use crate::theme::weight;
 use crate::toast::{Toast, ToastKind};
 
 fn short_revision(revision: &str) -> &str {
@@ -249,7 +250,7 @@ impl OrbitApp {
                                 .flex_1()
                                 .min_w_0()
                                 .text_size(toast_tokens::TITLE.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_primary)
                                 .child(title),
                         )
@@ -264,7 +265,7 @@ impl OrbitApp {
                                 .rounded(toast_tokens::BADGE_RADIUS.px(&theme))
                                 .bg(theme.overlay)
                                 .text_size(toast_tokens::BODY.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_secondary)
                                 .child(updates.len().to_string()),
                         )
@@ -371,7 +372,7 @@ impl OrbitApp {
                     div()
                         .line_clamp(2)
                         .text_size(toast_tokens::TITLE.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(toast.title.clone()),
                 )

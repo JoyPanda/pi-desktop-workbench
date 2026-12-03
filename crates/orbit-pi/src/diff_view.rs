@@ -21,6 +21,7 @@ use crate::diff_select::{clip_to_mask, DiffSide, DiffTextState};
 use crate::review::{self, LineKind};
 use crate::theme::tokens::{DynamicSpacing, IconSize, TextSize};
 use crate::theme::{self, Theme, ThemeMode};
+use crate::theme::weight;
 use crate::transcript_view::highlight_runs;
 
 /// Review diff row metrics, shared by every surface that paints rows.
@@ -79,7 +80,7 @@ pub fn render_file_header(
                 .whitespace_nowrap()
                 .font_family(theme::code_font_family())
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_secondary)
                 .child(file.path.clone()),
         )
@@ -139,7 +140,7 @@ pub fn render_section_header(
         .child(
             div()
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(label.to_string()),
         )
@@ -154,7 +155,7 @@ pub fn render_section_header(
                 .rounded_full()
                 .bg(theme.overlay)
                 .text_size(TextSize::XSmall.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_secondary)
                 .child(count.to_string()),
         )
@@ -166,7 +167,7 @@ pub fn render_section_header(
                 .min_w(px(42.))
                 .text_align(gpui::TextAlign::Right)
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(if additions > 0 {
                     theme.success
                 } else {
@@ -179,7 +180,7 @@ pub fn render_section_header(
                 .min_w(px(36.))
                 .text_align(gpui::TextAlign::Right)
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(if deletions > 0 {
                     theme.error
                 } else {
@@ -196,6 +197,7 @@ pub fn render_hunk_header(content: &str, theme: Theme, wrap: bool, gutter_w: Pix
         .min_w_0()
         .flex()
         .font_family(theme::code_font_family())
+        .font_weight(weight::code())
         .text_size(theme.code_px(DIFF_TEXT_SIZE))
         .line_height(theme.code_px(18.))
         .text_color(theme.text_muted)
@@ -230,6 +232,7 @@ pub fn render_meta(content: &str, theme: Theme, wrap: bool, gutter_w: Pixels) ->
         .min_w_0()
         .flex()
         .font_family(theme::code_font_family())
+        .font_weight(weight::code())
         .text_size(theme.code_px(DIFF_TEXT_SIZE))
         .line_height(theme.code_px(18.))
         .text_color(theme.text_muted)
@@ -313,6 +316,7 @@ pub fn render_code_row(
         .min_h(row_height)
         .flex()
         .font_family(theme::code_font_family())
+        .font_weight(weight::code())
         .text_size(theme.code_px(DIFF_TEXT_SIZE))
         .line_height(theme.code_px(18.))
         .when_some(edge, |row, edge| row.border_l_2().border_color(edge))
@@ -409,6 +413,7 @@ pub fn render_split_row(
         .min_h(row_height)
         .flex()
         .font_family(theme::code_font_family())
+        .font_weight(weight::code())
         .text_size(theme.code_px(DIFF_TEXT_SIZE))
         .line_height(theme.code_px(18.))
         .child(split_half(

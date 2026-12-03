@@ -42,8 +42,11 @@ pub fn diagram(source: &str) -> Option<Rc<Flowchart>> {
         source.hash(&mut hasher);
         // Measured widths change with the interface face, so the face is part
         // of the identity — otherwise a Settings font change would keep the
-        // old geometry until the process restarted.
+        // old geometry until the process restarted. The base weight moves the
+        // widths too (labels are measured through `theme::weight`), so it is
+        // part of the identity for the same reason.
         theme::ui_font_family().hash(&mut hasher);
+        theme::ui_font_weight().0.to_bits().hash(&mut hasher);
         std::hash::Hasher::finish(&hasher)
     };
     if let Some(hit) = CACHE.with(|cache| cache.borrow().get(&key).cloned()) {

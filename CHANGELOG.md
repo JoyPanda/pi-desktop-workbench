@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **UI font style.** Settings → Appearance → Type & density gains a
+  **UI font style** control: Regular, Thin, Light, or Bold. It sets the weight
+  interface text inherits, so the sidebar, settings, conversation prose, tool
+  output, and thinking all follow it, while labels, buttons, and menu rows stay
+  one step above it — picking Bold lifts them too instead of leaving the body
+  text heavier than the headings. Code blocks, inline code, diffs, and the
+  terminal pin their own weights and are never reached by the setting, and the
+  composer's typed text never goes below Regular. The default is Regular, which
+  is the typography the app already shipped — except that markdown bold in prose
+  now paints the Bold face it always asked for instead of falling through to
+  SemiBold. Bundled IBM Plex Sans now carries Thin, Light, and Bold so all four
+  choices render differently offline; a family without the requested weight
+  paints its nearest one.
+
 - **Copy on each queued follow-up and steer.** The same compact copy control
   as the error banner sits at the end of the row without growing it, and
   copying does not dismiss the queue.

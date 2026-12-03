@@ -31,6 +31,7 @@ use crate::theme::tokens::{
     button, chip, input, list_item, modal, panel, ButtonSize, DynamicSpacing, IconSize, Radius,
     StyledExt, TextSize,
 };
+use crate::theme::weight;
 
 /// How long after a configuration change the probe is debounced, so several
 /// quick edits share one `pi mcp list` run.
@@ -1071,7 +1072,7 @@ impl OrbitApp {
 
         let add = button_frame(div().id("mcp-add"), &theme, ButtonSize::Large)
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .raised(theme.action, &theme)
             .text_color(theme.action_fg)
             .hover(|style| style.raised(theme.action_hover, &theme))
@@ -1402,7 +1403,7 @@ impl OrbitApp {
                             .min_w_0()
                             .truncate()
                             .text_size(TextSize::Default.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(server.name.clone()),
                     )
@@ -1682,7 +1683,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Default.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(if loading {
                         tr!("mcp.checking")
@@ -1701,7 +1702,7 @@ impl OrbitApp {
                 .child(
                     button_frame(div().id("mcp-empty-add"), &theme, ButtonSize::Medium)
                         .cursor_pointer()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .raised(theme.action, &theme)
                         .text_color(theme.action_fg)
                         .hover(|style| style.raised(theme.action_hover, &theme))
@@ -1731,7 +1732,7 @@ impl OrbitApp {
             .gap(DynamicSpacing::Base04.px(&theme))
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.error)
                     .child(title),
             )
@@ -1770,7 +1771,7 @@ impl OrbitApp {
                     .gap(DynamicSpacing::Base03.px(&theme))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("mcp.external_change_title")),
                     )
@@ -1818,7 +1819,7 @@ impl OrbitApp {
                     .gap(DynamicSpacing::Base03.px(&theme))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("mcp.restart_title")),
                     )
@@ -1865,7 +1866,7 @@ impl OrbitApp {
                     .gap(input::gap(&theme))
                     .child(
                         input_label(label, &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(
@@ -1945,7 +1946,7 @@ impl OrbitApp {
                 .gap(input::gap(&theme))
                 .child(
                     input_label(tr!("mcp.name"), &theme)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_secondary),
                 )
                 .child(
@@ -2072,7 +2073,7 @@ impl OrbitApp {
                                     ))
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .text_color(theme.text_secondary)
                                             .child(tr!("mcp.oauth_settings")),
                                     ),
@@ -2158,7 +2159,7 @@ impl OrbitApp {
                             ))
                             .child(
                                 div()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(if selected {
                                         theme.text_primary
                                     } else {
@@ -2246,7 +2247,7 @@ impl OrbitApp {
                             ))
                             .child(
                                 div()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(if selected {
                                         theme.text_primary
                                     } else {
@@ -2279,7 +2280,7 @@ impl OrbitApp {
                     .gap(DynamicSpacing::Base08.px(&theme))
                     .child(
                         input_label(tr!("mcp.transport"), &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(transport_chips)
@@ -2304,7 +2305,7 @@ impl OrbitApp {
                     .gap(DynamicSpacing::Base06.px(&theme))
                     .child(
                         input_label(tr!("mcp.exposure"), &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(exposure_list),
@@ -2316,7 +2317,7 @@ impl OrbitApp {
                     .gap(DynamicSpacing::Base06.px(&theme))
                     .child(
                         input_label(tr!("mcp.scope"), &theme)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_secondary),
                     )
                     .child(scope_list),
@@ -2351,7 +2352,7 @@ impl OrbitApp {
             );
         let save = button_frame(div().id("mcp-editor-save"), &theme, ButtonSize::Large)
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .raised(theme.action, &theme)
             .text_color(theme.action_fg)
             .hover(|style| style.raised(theme.action_hover, &theme))
@@ -2390,7 +2391,7 @@ impl OrbitApp {
                         div()
                             .text_size(modal::HEADLINE.px(&theme))
                             .line_height(modal::HEADLINE.line_height(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(title),
                     )
@@ -2625,7 +2626,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("mcp.empty_title")),
             )
@@ -2709,7 +2710,7 @@ impl OrbitApp {
                                 move || format!("quota-mcp-name-{name}")
                             })
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(if server.def.enabled {
                                 theme.text_primary
                             } else {
@@ -2899,7 +2900,7 @@ fn mcp_popup_action(
         ButtonSize::Compact,
     )
     .cursor_pointer()
-    .font_weight(FontWeight::SEMIBOLD);
+    .font_weight(weight::strong());
     button = if primary {
         button
             .raised(theme.action, &theme)
@@ -3106,7 +3107,7 @@ fn mcp_text_button(
         ButtonSize::Medium,
     )
     .cursor_pointer()
-    .font_weight(FontWeight::SEMIBOLD);
+    .font_weight(weight::strong());
     button = if primary {
         button
             .raised(theme.action, &theme)

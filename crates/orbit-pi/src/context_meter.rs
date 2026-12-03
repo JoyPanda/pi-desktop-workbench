@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, deferred, div, point, prelude::*, px, relative, svg, AnyElement, App, Background,
-    Bounds, ClickEvent, Context, Entity, FontWeight, Hsla, IntoElement, MouseDownEvent,
+    Bounds, ClickEvent, Context, Entity, Hsla, IntoElement, MouseDownEvent,
     PathBuilder, Pixels, SharedString, Window,
 };
 use orbit_rpc::{ContextUsage, SessionUsage};
@@ -18,6 +18,7 @@ use crate::app::{button_frame, icon_button_frame, TipExt};
 use crate::theme::tokens::RaisedExt;
 use crate::theme::tokens::{ButtonSize, DynamicSpacing, IconSize, Radius, StyledExt, TextSize};
 use crate::theme::Theme;
+use crate::theme::weight;
 
 const RING: f32 = 16.;
 const RING_BOX: f32 = 22.;
@@ -419,7 +420,7 @@ fn compact_action(is_compacting: bool, on_compact: Rc<ActionClick>, theme: Theme
         .border_1()
         .border_color(theme.border)
         .raised(theme.surface_elevated, &theme)
-        .font_weight(FontWeight::SEMIBOLD);
+        .font_weight(weight::strong());
     if is_compacting {
         button
             .text_color(theme.text_muted)

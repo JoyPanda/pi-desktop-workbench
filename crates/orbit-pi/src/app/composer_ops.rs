@@ -3,6 +3,7 @@ use super::*;
 use crate::theme::tokens::{
     context_menu, picker, popover, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize,
 };
+use crate::theme::weight;
 
 /// Why the completion gate was invoked. The gate behaves the same either way
 /// for a completion that changes the text; they differ only when accepting
@@ -613,7 +614,7 @@ impl OrbitApp {
                                 .flex_none()
                                 .max_w(px(CONTENT_MAX_W / 2.))
                                 .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(if selected {
                                     theme.text_primary
                                 } else {
@@ -627,7 +628,7 @@ impl OrbitApp {
                                     .min_w_0()
                                     .flex_1()
                                     .truncate()
-                                    .font_weight(FontWeight::NORMAL)
+                                    .font_weight(weight::base())
                                     .text_size(picker::SECONDARY_TEXT.px(&theme))
                                     .text_color(theme.text_muted)
                                     .child(subtitle),

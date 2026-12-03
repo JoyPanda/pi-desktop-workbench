@@ -15,9 +15,10 @@ use unicode_segmentation::UnicodeSegmentation;
 use gpui::{
     div, fill, point, prelude::*, px, relative, size, App, Bounds, ClipboardEntry, ClipboardItem,
     ContentMask, Context, CursorStyle, Element, ElementInputHandler, Entity, EntityInputHandler,
-    FocusHandle, Focusable, GlobalElementId, Image, InspectorElementId, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, ScrollWheelEvent,
-    SharedString, Style, Task, TextAlign, TextRun, UTF16Selection, Window, WrappedLine,
+    FocusHandle, Focusable, FontWeight, GlobalElementId, Image, InspectorElementId, LayoutId,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels,
+    ScrollWheelEvent, SharedString, Style, Task, TextAlign, TextRun, UTF16Selection, Window,
+    WrappedLine,
 };
 
 use crate::theme::tokens::scrollbar;
@@ -1818,11 +1819,19 @@ impl Element for TextElement {
         let style = window.text_style();
         let theme = theme::get(cx);
 
+        // The typed buffer never goes below Regular: Settings → Appearance →
+        // UI font style may thin the chrome, but the composer is text read
+        // while it is written (and the selection wash is sized from it).
+        let mut font = style.font();
+        if font.weight < FontWeight::NORMAL {
+            font.weight = FontWeight::NORMAL;
+        }
+
         // Base ink run; token runs override only the color, so the shaped
         // layout (and therefore caret/selection geometry) is unchanged.
         let base = TextRun {
             len: 0,
-            font: style.font(),
+            font,
             color: style.color,
             background_color: None,
             underline: None,

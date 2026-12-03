@@ -32,6 +32,7 @@ use crate::highlight::{self, Lang, Token};
 use crate::theme::tokens::RaisedExt;
 use crate::theme::tokens::{button, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize};
 use crate::theme::{self, Theme, ThemeMode};
+use crate::theme::weight;
 
 /// Files above this are not previewed. Two megabytes is far past any source
 /// file a person reads and well under anything that would stall a frame.
@@ -830,9 +831,9 @@ impl FileViewer {
                         .min_w_0()
                         .truncate()
                         .font_weight(if active {
-                            FontWeight::SEMIBOLD
+                            weight::strong()
                         } else {
-                            FontWeight::NORMAL
+                            weight::base()
                         })
                         .text_color(if active {
                             theme.text_primary
@@ -1157,6 +1158,8 @@ impl FileViewer {
             .min_w_0()
             .overflow_hidden()
             .font_family(theme::code_font_family())
+            // A code plane: the UI font style thins interface text, never code.
+            .font_weight(weight::code())
             .text_size(theme.code_px(13.))
             .line_height(theme.code_px(18.))
             .child(list)
@@ -1376,6 +1379,7 @@ fn editor_body(theme: Theme, tab: &Tab) -> AnyElement {
         .min_w_0()
         .overflow_hidden()
         .font_family(theme::code_font_family())
+        .font_weight(weight::code())
         .text_size(theme.code_px(13.))
         .line_height(theme.code_px(18.))
         .child(tab.editor.clone())

@@ -14,7 +14,6 @@ use gpui::{
     AnyElement,
     ClipboardItem,
     ElementId,
-    FontWeight,
     Hsla,
     SharedString,
     StyledText,
@@ -37,6 +36,7 @@ use crate::theme::tokens::{
     Radius,
     conversation::{self, Role, StatusTone},
 };
+use crate::theme::weight;
 use crate::transcript::{Step, ToolCall, ToolFacts};
 
 use super::code::{code_run, syntax_line, syntax_runs, syntax_styled};
@@ -1322,7 +1322,7 @@ pub(crate) fn render_detail_section(
             .w_full()
             .justify_start()
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .text_color(theme.text_muted)
             .hover(|style| style.text_color(theme.text_primary))
             .child(glyph(
@@ -1341,7 +1341,7 @@ pub(crate) fn render_detail_section(
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .font_weight(FontWeight::NORMAL)
+                        .font_weight(weight::base())
                         .text_color(theme.text_muted)
                         .child(tr!(
                             "transcript.showing_first_output",
@@ -1656,7 +1656,7 @@ pub(crate) fn render_edit_diff(
             .w_full()
             .justify_start()
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .text_color(theme.text_muted)
             .hover(|style| style.text_color(theme.text_primary))
             .child(glyph(
@@ -1675,7 +1675,7 @@ pub(crate) fn render_edit_diff(
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .font_weight(FontWeight::NORMAL)
+                        .font_weight(weight::base())
                         .text_color(theme.text_muted)
                         .child(tr!(
                             "transcript.showing_first_diff",

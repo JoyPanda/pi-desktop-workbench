@@ -16,6 +16,7 @@ use super::*;
 use crate::git_panel::widgets::action_button;
 use crate::issue_message::ReportKind;
 use crate::theme::tokens::{input, panel, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize};
+use crate::theme::weight;
 use gpui::ClickEvent;
 
 /// The most screenshots one report may carry.
@@ -267,7 +268,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(input::LABEL.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("bug_report.screenshots")),
                     )
@@ -583,7 +584,7 @@ fn bug_row(theme: Theme, label: String, control: AnyElement) -> AnyElement {
         .child(
             div()
                 .text_size(TextSize::Default.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(label),
         )
@@ -619,7 +620,7 @@ fn bug_field(
                 .child(
                     div()
                         .text_size(input::LABEL.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(label),
                 )

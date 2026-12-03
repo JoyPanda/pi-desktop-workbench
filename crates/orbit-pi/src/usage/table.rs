@@ -16,12 +16,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, CursorStyle, DragMoveEvent, ElementId, Empty, FontWeight,
-    Hsla, IntoElement, MouseButton, Pixels, Render, SharedString, Window,
+    div, prelude::*, px, AnyElement, App, CursorStyle, DragMoveEvent, ElementId, Empty, Hsla,
+    IntoElement, MouseButton, Pixels, Render, SharedString, Window,
 };
 
 use crate::theme::tokens::{panel, DynamicSpacing, IconSize, TextSize};
 use crate::theme::Theme;
+use crate::theme::weight;
 
 /// A body row's height. Every table height is a whole number of these plus the
 /// header, so a table never ends by cutting a row in half.
@@ -299,7 +300,7 @@ fn header_cell(ix: usize, column: &Column, theme: Theme, handlers: TableHandlers
                 .min_w_0()
                 .truncate()
                 .text_size(TextSize::Default.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(column.label.clone()),
         );

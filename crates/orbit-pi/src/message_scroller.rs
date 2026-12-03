@@ -28,6 +28,7 @@ use gpui::{
 use crate::app::{button_frame, icon_button_frame, TipExt, BUTTON_GROUP};
 use crate::theme::tokens::{scrollbar, ButtonSize, StyledExt};
 use crate::theme::Theme;
+use crate::theme::weight;
 
 /// Positions within this many pixels of an edge count as already there.
 const SCROLLBAR_EDGE: f32 = 0.5;
@@ -617,7 +618,7 @@ fn render_jump_button(state: MessageScrollerState, theme: Theme) -> impl IntoEle
                 .when(unread, |button| {
                     button.child(
                         div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("message_scroller.new_activity")),
                     )

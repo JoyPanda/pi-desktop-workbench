@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     anchored, canvas, deferred, div, prelude::*, px, AnyElement, ClickEvent, ClipboardItem,
-    Context, Entity, FontWeight, HitboxBehavior, ListAlignment, ListOffset, ListState, MouseButton,
+    Context, Entity, HitboxBehavior, ListAlignment, ListOffset, ListState, MouseButton,
     MouseDownEvent, Pixels, Render, ScrollHandle, StatefulInteractiveElement, Window,
 };
 
@@ -42,6 +42,7 @@ use crate::theme::tokens::{
     context_menu, input, picker, popover, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize,
 };
 use crate::theme::{self, Theme, ThemeMode};
+use crate::theme::weight;
 use crate::usage::tooltip::Tooltip;
 
 /// Pane width defaults / drag clamps.
@@ -1275,7 +1276,7 @@ impl SidePane {
                         .max_w(px(120.))
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(self.source_label(self.source)),
                 )
@@ -1319,7 +1320,7 @@ impl SidePane {
                     .items_center()
                     .gap_2()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .child(div().text_color(theme.success).child(format!("+{added}")))
                     .child(div().text_color(theme.error).child(format!("-{removed}")))
             }))
@@ -2369,7 +2370,7 @@ impl SidePane {
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_size(TextSize::Small.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_secondary)
                                 .child(name),
                         ),
@@ -2465,7 +2466,7 @@ impl SidePane {
                                     .items_center()
                                     .justify_center()
                                     .text_size(TextSize::Small.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(status_color)
                                     .child(status),
                             ),

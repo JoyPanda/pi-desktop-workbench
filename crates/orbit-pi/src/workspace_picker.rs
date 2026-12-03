@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use gpui::{
     div, point, prelude::*, px, App, Context, ElementId, Entity, FocusHandle, Focusable,
-    FontWeight, IntoElement, MouseDownEvent, ParentElement, Render, ScrollHandle, Styled,
+    IntoElement, MouseDownEvent, ParentElement, Render, ScrollHandle, Styled,
     Subscription, Window,
 };
 
@@ -323,7 +323,7 @@ impl Render for WorkspacePicker {
                                 .flex_none()
                                 .max_w(px(170.))
                                 .truncate()
-                                .font_weight(weight::FUNCTIONAL)
+                                .font_weight(weight::strong())
                                 .text_color(if highlighted {
                                     theme.text_primary
                                 } else if is_current {
@@ -338,7 +338,7 @@ impl Render for WorkspacePicker {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .font_weight(FontWeight::NORMAL)
+                                .font_weight(weight::base())
                                 // Paths are machine text — mono, like the
                                 // model picker's id line.
                                 .font_family(theme::code_font_family())
@@ -355,7 +355,7 @@ impl Render for WorkspacePicker {
                     row.child(
                         div()
                             .flex_none()
-                            .font_weight(FontWeight::NORMAL)
+                            .font_weight(weight::base())
                             .text_size(picker::SECONDARY_TEXT.px(&theme))
                             .text_color(if highlighted || is_current {
                                 theme.text_secondary
@@ -434,12 +434,12 @@ impl Render for WorkspacePicker {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .child(tr!("workspace_picker.no_folders_match")),
                                     )
                                     .child(
                                         div()
-                                            .font_weight(FontWeight::NORMAL)
+                                            .font_weight(weight::base())
                                             .text_size(picker::SECONDARY_TEXT.px(&theme))
                                             .child(tr!(
                                                 "workspace_picker.try_another_name_or_choose_a_folder_below"

@@ -5,7 +5,7 @@
 //! deliberately page-agnostic so a History row, a Graph row, an Issues row, or
 //! a future Pulls row can reuse them without caring which tab paints them.
 
-use gpui::{div, prelude::*, px, AnyElement, ClickEvent, FontWeight, Hsla, Window};
+use gpui::{div, prelude::*, px, AnyElement, ClickEvent, Hsla, Window};
 
 use crate::app::helpers::empty_state_glyph;
 use crate::app::{button_frame, icon, icon_button_frame, press, BUTTON_GROUP};
@@ -13,6 +13,7 @@ use crate::git::RefKind;
 use crate::theme::tokens::RaisedExt;
 use crate::theme::tokens::{ButtonSize, DynamicSpacing, IconSize, Radius, TextSize};
 use crate::theme::Theme;
+use crate::theme::weight;
 use crate::usage::tooltip::Tooltip;
 
 /// The color for a `git status` porcelain badge byte.
@@ -66,7 +67,7 @@ pub fn action_button(
     listener: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let mut button = button_frame(div().id(id), &theme, ButtonSize::Medium)
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(weight::strong())
         .border_1();
     if disabled {
         button = button
@@ -155,7 +156,7 @@ pub fn ref_badge(name: &str, kind: RefKind, theme: Theme) -> AnyElement {
         .flex()
         .items_center()
         .text_size(TextSize::XSmall.px(&theme))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(weight::strong())
         .text_color(fg)
         .child(name.to_string())
         .into_any_element()
@@ -209,7 +210,7 @@ pub fn empty_note(
             div()
                 .mt(DynamicSpacing::Base16.px(&theme))
                 .text_size(TextSize::Default.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(title.to_string()),
         );

@@ -9,9 +9,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{px, FontStyle, FontWeight, SharedString, TextRun, Window};
+use gpui::{px, FontStyle, SharedString, TextRun, Window};
 
 use crate::theme;
+use crate::theme::weight;
 
 type RunMeasurer = Rc<dyn Fn(&str, f32, &[TextRun]) -> f32>;
 
@@ -67,7 +68,7 @@ pub fn line_width(text: &str, size: f32) -> f32 {
             family: theme::ui_font_family(),
             features: Default::default(),
             fallbacks: None,
-            weight: FontWeight::NORMAL,
+            weight: weight::base(),
             style: FontStyle::Normal,
         },
         color: gpui::Hsla::transparent_black(),

@@ -16,8 +16,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, FontWeight,
-    Hsla, KeyDownEvent, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Render,
+    div, prelude::*, px, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Hsla,
+    KeyDownEvent, ListAlignment, ListState, MouseButton, MouseDownEvent, Pixels, Render,
     Subscription, Window,
 };
 
@@ -36,6 +36,7 @@ use crate::theme::tokens::{
     context_menu, input, ButtonSize, DynamicSpacing, IconSize, Radius, StyledExt, TextSize,
 };
 use crate::theme::{self, Theme, ThemeMode};
+use crate::theme::weight;
 
 /// Fixed tree row height — 28px, the design system's navigation-row height.
 const ROW_H: f32 = 28.;
@@ -725,7 +726,7 @@ impl ProjectPanel {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(title),
             )
@@ -1081,7 +1082,7 @@ impl ProjectPanel {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(name_color)
                         .child(row.name.clone()),
                 );
@@ -1124,7 +1125,7 @@ impl ProjectPanel {
                         div()
                             .flex_none()
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(color)
                             .child(badge.letter().to_string()),
                     );
@@ -1376,7 +1377,7 @@ impl ProjectPanel {
             .child(
                 div()
                     .text_size(TextSize::Default.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("explorer.delete_title", name = target.name.clone())),
             )
@@ -1446,7 +1447,7 @@ fn prompt_button(
     .on_click(listener)
     .child(
         div()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .text_color(fg)
             .child(label),
     )

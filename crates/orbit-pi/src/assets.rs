@@ -84,11 +84,21 @@ impl gpui::AssetSource for Assets {
 /// The bundled typefaces that back Zed's `IBM Plex Sans` / `Lilex` aliases.
 /// gpui maps `.ZedSans` → `IBM Plex Sans` and `.ZedMono` → `Lilex`, so these
 /// are loaded once at startup and the UI can reference them by those names.
-const ZED_FONTS: [&str; 8] = [
+///
+/// Thin / Light / Bold exist for one reason: Settings → Appearance → UI font
+/// style offers those weights, and without the faces the platform's nearest
+/// weight matching would paint Regular for all three (SemiBold is the only
+/// other face IBM Plex Sans ships here). The three added faces come from the
+/// 3.006 release while the original set is 3.005 — same family, same metrics,
+/// a released outline fix apart.
+const ZED_FONTS: [&str; 11] = [
+    "fonts/zed/IBMPlexSans-Thin.ttf",
+    "fonts/zed/IBMPlexSans-Light.ttf",
     "fonts/zed/IBMPlexSans-Regular.ttf",
     "fonts/zed/IBMPlexSans-Italic.ttf",
     "fonts/zed/IBMPlexSans-SemiBold.ttf",
     "fonts/zed/IBMPlexSans-SemiBoldItalic.ttf",
+    "fonts/zed/IBMPlexSans-Bold.ttf",
     "fonts/zed/Lilex-Regular.ttf",
     "fonts/zed/Lilex-Bold.ttf",
     "fonts/zed/Lilex-Italic.ttf",
@@ -224,6 +234,53 @@ mod tests {
         // TrueType sfnt version — a cheap sanity check that the file is a
         // font, not an empty or placeholder asset.
         assert_eq!(&bytes[..4], &[0x00, 0x01, 0x00, 0x00]);
+    }
+
+    /// Settings → Appearance → UI font style asks the UI face for 100 / 300 /
+    /// 400 / 700. The bundled family has to carry a face for each: the
+    /// platform picks the *nearest* weight and never synthesizes one, so a
+    /// missing face means the option paints something else and the setting
+    /// looks dead — no compile error, no panic, nothing on screen.
+    #[test]
+    fn the_bundled_ui_family_carries_every_ui_font_style() {
+        use gpui::AssetSource as _;
+
+        let weights: Vec<u16> = ["Thin", "Light", "Regular", "SemiBold", "Bold"]
+            .iter()
+            .map(|face| {
+                let path = format!("fonts/zed/IBMPlexSans-{face}.ttf");
+                assert!(
+                    super::ZED_FONTS.contains(&path.as_str()),
+                    "{path} must be registered with the text system"
+                );
+                let bytes = super::Assets
+                    .load(&path)
+                    .expect("embedded assets cannot fail to load")
+                    .unwrap_or_else(|| panic!("{path} is embedded under assets/fonts/zed/"));
+                os2_weight_class(&bytes).unwrap_or_else(|| panic!("{path} has no OS/2 weight"))
+            })
+            .collect();
+        assert_eq!(weights, [100, 300, 400, 600, 700]);
+    }
+
+    /// `usWeightClass` from a TrueType/OpenType `OS/2` table — the weight the
+    /// text system matches a requested [`FontWeight`](gpui::FontWeight)
+    /// against. Name-table styles lie (`IBM Plex Sans Light` is filed under a
+    /// "Regular" subfamily), this field does not.
+    fn os2_weight_class(bytes: &[u8]) -> Option<u16> {
+        let tables = u16::from_be_bytes(bytes.get(4..6)?.try_into().ok()?) as usize;
+        for index in 0..tables {
+            let record = 12 + index * 16;
+            if bytes.get(record..record + 4)? != b"OS/2" {
+                continue;
+            }
+            let offset =
+                u32::from_be_bytes(bytes.get(record + 8..record + 12)?.try_into().ok()?) as usize;
+            return Some(u16::from_be_bytes(
+                bytes.get(offset + 4..offset + 6)?.try_into().ok()?,
+            ));
+        }
+        None
     }
 
     /// The multiplexed source: the app's own files must keep resolving to the

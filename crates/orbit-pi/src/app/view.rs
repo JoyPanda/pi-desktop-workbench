@@ -199,7 +199,7 @@ pub(super) fn header_menu_row(
         div()
             .flex_none()
             .ml(context_menu::keybinding_gap(&theme))
-            .font_weight(FontWeight::NORMAL)
+            .font_weight(weight::base())
             .text_size(TextSize::XSmall.px(&theme))
             .text_color(theme.text_muted)
             .child(chord)
@@ -599,6 +599,12 @@ impl Render for OrbitApp {
             .bg(theme.background)
             .text_color(theme.text_primary)
             .font_family(theme::ui_font_family())
+            // The base weight every surface inherits (Settings → Appearance →
+            // UI font style). GPUI refines a div's text style into its
+            // children, so one line here reaches text that states no weight of
+            // its own — and every site that does state one reads it through
+            // `theme::weight`, which derives it from this same preference.
+            .font_weight(theme::ui_font_weight())
             // Selection on every surface in this shell is the app's own, so
             // the window root's native selection layer is kept inert for each
             // press (see `main_window::suppress_native_text_selection`). The
@@ -714,7 +720,7 @@ impl Render for OrbitApp {
                                                     .min_w_0()
                                                     .truncate()
                                                     .text_size(TextSize::Small.px(&theme))
-                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .font_weight(weight::strong())
                                                     .text_color(theme.text_muted)
                                                     .child(
                                                         if self.sidebar_group_by
@@ -1200,7 +1206,7 @@ impl Render for OrbitApp {
                                                                 .text_size(
                                                                     TextSize::Small.px(&theme),
                                                                 )
-                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .font_weight(weight::strong())
                                                                 .text_color(theme.accent_text)
                                                                 .child(tr!(
                                                                     "composer.drop_to_attach"
@@ -2554,7 +2560,7 @@ impl OrbitApp {
                                         div()
                                             .px(px(2.))
                                             .text_size(TextSize::XSmall.px(&theme))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .text_color(theme.text_muted)
                                             .child(tr!("view.workspace")),
                                     )
@@ -2617,7 +2623,7 @@ impl OrbitApp {
                                                                         TextSize::Default
                                                                             .px(&theme),
                                                                     )
-                                                                    .font_weight(weight::FUNCTIONAL)
+                                                                    .font_weight(weight::strong())
                                                                     .text_color(theme.text_primary)
                                                                     .truncate()
                                                                     .child(folder_name),
@@ -2798,7 +2804,7 @@ impl OrbitApp {
                                         div()
                                             .text_size(size)
                                             .line_height(line)
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .text_color(theme.text_primary)
                                             .child(tr!("view.set_up_orbit"))
                                     })
@@ -3000,7 +3006,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Default.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("pi_update.migrate_title")),
             )
@@ -3075,7 +3081,7 @@ impl OrbitApp {
                             .child(
                                 div()
                                     .text_size(TextSize::Default.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_primary)
                                     .child(dep.name),
                             )
@@ -3721,7 +3727,7 @@ impl OrbitApp {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("view.new_task")),
                     )
@@ -3729,7 +3735,7 @@ impl OrbitApp {
                         div()
                             .flex_none()
                             .ml(button::keybinding_gap(&theme))
-                            .font_weight(FontWeight::NORMAL)
+                            .font_weight(weight::base())
                             .text_size(TextSize::Small.px(&theme))
                             .text_color(theme.text_muted)
                             .child(crate::platform::shortcuts::label(
@@ -4278,7 +4284,7 @@ impl OrbitApp {
                     .bg(theme.overlay_strong)
                     .text_size(TextSize::XSmall.px(&theme))
                     .line_height(theme.ui_px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_secondary)
                     .child(SharedString::from(question.header.clone())),
             );
@@ -4317,7 +4323,7 @@ impl OrbitApp {
                 .whitespace_normal()
                 .text_size(TextSize::Default.px(&theme))
                 .line_height(theme.ui_px(19.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(SharedString::from(question.question.clone())),
         );
@@ -4499,7 +4505,7 @@ impl OrbitApp {
                                         div()
                                             .text_size(TextSize::XSmall.px(&theme))
                                             .line_height(theme.ui_px(14.))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .text_color(theme.text_muted)
                                             .child(tr!("ask.preview", label = option.label)),
                                     ),
@@ -4542,7 +4548,7 @@ impl OrbitApp {
             tr!("ask.hint_single")
         };
         let mut back = button_frame(div().id("ask-back"), &theme, ButtonSize::Medium)
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .border_1()
             .border_color(gpui::transparent_black())
             .raised(theme.overlay, &theme)
@@ -4569,7 +4575,7 @@ impl OrbitApp {
             tr!("ask.next")
         };
         let mut next = button_frame(div().id("ask-next"), &theme, ButtonSize::Medium)
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .border_1()
             .border_color(gpui::transparent_black())
             .raised(theme.accent.opacity(0.16), &theme)
@@ -4644,7 +4650,7 @@ impl OrbitApp {
             let is_primary = !is_deny && !option.to_ascii_lowercase().contains("always");
             let id = ElementId::NamedInteger("approval-option".into(), ix as u64);
             let mut button = button_frame(div().id(id), &theme, ButtonSize::Medium)
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .cursor_pointer()
                 .border_1()
                 .on_mouse_up(
@@ -4729,7 +4735,7 @@ impl OrbitApp {
                     .child(
                         div()
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(heading),
                     )
@@ -4851,7 +4857,7 @@ impl OrbitApp {
                                 .truncate()
                                 .tip(detail)
                                 .text_size(TextSize::XSmall.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_muted)
                                 .child(format!("{label} · {count}").to_uppercase()),
                         )
@@ -4918,7 +4924,7 @@ impl OrbitApp {
                 .when(reconnect, |banner| {
                     banner.child(
                         button_frame(div().id("reconnect-runtime"), &theme, ButtonSize::Default)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .cursor_pointer()
                             .raised(theme.overlay, &theme)

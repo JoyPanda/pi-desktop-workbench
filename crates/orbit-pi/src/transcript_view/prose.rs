@@ -45,6 +45,7 @@ use crate::theme::tokens::{
     Radius,
     conversation::{self, BlockGap, Role, TextRole},
 };
+use crate::theme::weight;
 
 use super::code::render_code_block;
 use super::helpers::glyph;
@@ -95,7 +96,7 @@ pub(crate) fn inline_runs(
             font.style = FontStyle::Normal;
         } else {
             font.weight = if span.bold {
-                FontWeight::BOLD
+                weight::heavy()
             } else {
                 base_weight
             };
@@ -186,7 +187,7 @@ pub(crate) fn ui_font() -> Font {
         family: theme::ui_font_family(),
         features: FontFeatures::default(),
         fallbacks: None,
-        weight: FontWeight::NORMAL,
+        weight: weight::base(),
         style: FontStyle::Normal,
     }
 }
@@ -661,7 +662,7 @@ pub(crate) fn render_block(
                 TextRole {
                     size: theme.ui_px(size),
                     line_height: theme.ui_px(line_height),
-                    weight: FontWeight::SEMIBOLD,
+                    weight: weight::strong(),
                 },
                 theme.output_heading,
                 md_id(ix, salt, block_ix, 0),
@@ -1138,11 +1139,11 @@ pub(crate) fn plan_table(
     for col in 0..columns {
         let mut longest = 0.0f32;
         if let Some(cell) = header.get(col) {
-            longest = longest.max(cell_line_width(cell, FontWeight::SEMIBOLD, theme));
+            longest = longest.max(cell_line_width(cell, weight::strong(), theme));
         }
         for row in rows {
             if let Some(cell) = row.get(col) {
-                longest = longest.max(cell_line_width(cell, FontWeight::NORMAL, theme));
+                longest = longest.max(cell_line_width(cell, weight::base(), theme));
             }
         }
         let measured = (longest.ceil() + 2.0 * pad + 1.0).ceil() as i32;
@@ -1200,9 +1201,9 @@ pub(crate) fn render_table(
                 text,
                 TextRole {
                     weight: if strong {
-                        FontWeight::SEMIBOLD
+                        weight::strong()
                     } else {
-                        FontWeight::NORMAL
+                        weight::base()
                     },
                     ..Role::Prose.of(&theme)
                 },

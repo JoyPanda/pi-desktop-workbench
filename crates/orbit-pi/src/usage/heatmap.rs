@@ -17,7 +17,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, prelude::*, px, AnyElement, App, ElementId, FontWeight, Hsla, IntoElement, MouseButton,
+    div, prelude::*, px, AnyElement, App, ElementId, Hsla, IntoElement, MouseButton,
     SharedString, Window,
 };
 
@@ -26,6 +26,7 @@ use super::format;
 use super::model::{local_datetime, stamp_label, Granularity};
 use crate::theme::tokens::{DynamicSpacing, Radius, StyledExt, TextSize};
 use crate::theme::Theme;
+use crate::theme::weight;
 
 /// The smallest cell edge, in points.
 const MIN_CELL: f32 = 4.;
@@ -518,7 +519,7 @@ fn day_readout(
             div()
                 .h(px(HEADER_H))
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(stamp_label(day.start_ms, Granularity::Day)),
         );

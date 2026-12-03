@@ -62,6 +62,7 @@ use crate::theme::tokens::{
     button, panel, scrollbar, ButtonSize, DynamicSpacing, IconSize, Radius, TextSize,
 };
 use crate::theme::{self, Theme};
+use crate::theme::weight;
 
 /// Emulator grid bounds, clamped so a collapsing panel never asks the PTY for
 /// a zero-sized window.
@@ -1947,9 +1948,9 @@ impl TerminalPanel {
                 .min_w_0()
                 .truncate()
                 .font_weight(if active {
-                    FontWeight::SEMIBOLD
+                    weight::strong()
                 } else {
-                    FontWeight::NORMAL
+                    weight::base()
                 })
                 .text_color(if active {
                     theme.text_primary
@@ -2137,7 +2138,7 @@ impl TerminalPanel {
                             )
                             .raised(theme.action, &theme)
                             .cursor_pointer()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.action_fg)
                             .hover(|style| style.opacity(0.9))
                             .on_mouse_up(

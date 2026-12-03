@@ -17,7 +17,6 @@ use gpui::{
     AnyElement,
     ClipboardItem,
     ElementId,
-    FontWeight,
     SharedString,
     deferred,
     div,
@@ -40,6 +39,7 @@ use crate::theme::tokens::{
     conversation::{self, Role, StatusTone},
     popover,
 };
+use crate::theme::weight;
 use crate::transcript::{ChatMessage, Step, ToolCall};
 
 use super::helpers::{glyph, snippet, toggle_index};
@@ -460,7 +460,7 @@ pub(crate) fn render_turn_fold(
             )
             .group(BUTTON_GROUP)
             .cursor_pointer()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight::strong())
             .text_color(theme.text_muted)
             .hover(|style| style.text_color(theme.text_secondary))
             .child(label)
@@ -1001,7 +1001,7 @@ pub(crate) fn render_changed_files(
         .border_color(theme.border)
         .raised(theme.surface_elevated, &theme)
         .cursor_pointer()
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(weight::strong())
         .text_color(theme.text_secondary)
         .hover(|style| {
             style
@@ -1125,7 +1125,7 @@ pub(crate) fn render_changed_files(
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .font_weight(FontWeight::NORMAL)
+                    .font_weight(weight::base())
                     .text_color(theme.text_muted)
                     .child(tr!(
                         "transcript_view.showing_first_of",

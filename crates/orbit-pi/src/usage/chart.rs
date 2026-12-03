@@ -13,13 +13,14 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, fill, point, prelude::*, px, relative, size, AnyElement, App, Bounds, ElementId,
-    FontWeight, Hsla, IntoElement, MouseButton, PathBuilder, SharedString, Window,
+    Hsla, IntoElement, MouseButton, PathBuilder, SharedString, Window,
 };
 
 use super::aggregate::{ChartMetric, LatencyMetric, TimeSeries};
 use super::format;
 use crate::theme::tokens::{DynamicSpacing, StyledExt, TextSize};
 use crate::theme::Theme;
+use crate::theme::weight;
 
 const PLOT_H: f32 = 168.;
 const Y_AXIS_W: f32 = 56.;
@@ -484,7 +485,7 @@ fn readout(
         .child(
             div()
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(bucket.stamp.clone()),
         );

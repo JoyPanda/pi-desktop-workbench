@@ -8,6 +8,7 @@ use crate::quota::{is_five_hour_window, note_should_render, QuotaHeadline};
 use crate::theme::tokens::{
     input, panel, popover, ButtonSize, DynamicSpacing, IconSize, Radius, StyledExt, TextSize,
 };
+use crate::theme::weight;
 use crate::usage::tooltip::Tooltip;
 
 /// How the task being left should be treated once its composer is saved.
@@ -3984,7 +3985,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("session.session_details")),
             )
@@ -4026,7 +4027,7 @@ impl OrbitApp {
                                 button_frame(div().id("sess-rename"), &theme, ButtonSize::Large)
                                     .border_1()
                                     .cursor_pointer()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .on_mouse_up(MouseButton::Left, {
                                         let this = this.clone();
                                         move |_, _, cx| {
@@ -4060,7 +4061,7 @@ impl OrbitApp {
                 .pt(DynamicSpacing::Base08.px(&theme))
                 .pb(DynamicSpacing::Base04.px(&theme))
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_muted)
                 .child(label.to_string())
         };
@@ -4273,7 +4274,7 @@ impl OrbitApp {
                         .max_w(px(96.))
                         .truncate()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_secondary)
                         .child(providers::provider_display_name(&report.provider)),
                 )
@@ -4310,7 +4311,7 @@ impl OrbitApp {
                             div()
                                 .font(crate::usage::view::num_font())
                                 .text_size(TextSize::Small.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(tint)
                                 .child(format!("{}%", (fraction * 100.0).round() as i32)),
                         )
@@ -4329,7 +4330,7 @@ impl OrbitApp {
                     div()
                         .font(crate::usage::view::num_font())
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(text),
                 );
@@ -4442,7 +4443,7 @@ impl OrbitApp {
                     ButtonSize::Default,
                     SegmentPosition::at(index, QuotaPopupTab::ALL.len()),
                 )
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .cursor_pointer()
                 .border_color(theme.border)
                 .when(selected, |chip| {
@@ -4653,7 +4654,7 @@ impl OrbitApp {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_primary)
                     .child(tr!("session.no_provider_usage")),
             )
@@ -4661,7 +4662,7 @@ impl OrbitApp {
                 button_frame(div().id("quota-empty-mcp"), &theme, ButtonSize::Compact)
                     .debug_selector(|| "quota-empty-mcp".to_string())
                     .cursor_pointer()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .raised(theme.action, &theme)
                     .text_color(theme.action_fg)
                     .hover(|style| style.raised(theme.action_hover, &theme))
@@ -4717,7 +4718,7 @@ impl OrbitApp {
                         div()
                             .flex_1()
                             .text_size(TextSize::XSmall.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_muted)
                             .child(tr!("session.hidden_providers", count = reports.len())),
                     ),
@@ -5520,7 +5521,7 @@ fn quota_provider_card(
                 .min_w_0()
                 .truncate()
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(name),
         );
@@ -5594,7 +5595,7 @@ fn quota_provider_card(
                     div()
                         .flex_none()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(value),
                 ),
@@ -5656,7 +5657,7 @@ fn quota_provider_card(
                     div()
                         .flex_none()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(text),
                 ),

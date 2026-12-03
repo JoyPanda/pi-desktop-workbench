@@ -9,6 +9,7 @@ use crate::theme::tokens::{
     context_menu, list_item, picker, popover, tooltip, BufferLineHeight, ButtonSize,
     DynamicSpacing, IconSize, Radius, StyledExt, TextSize, BORDER_WIDTH,
 };
+use crate::theme::weight;
 use crate::workspace_mark::{self, WorkspaceMark};
 
 /// Whether a workspace group is collapsed in the sidebar. The active
@@ -976,7 +977,7 @@ fn session_card(hover: &SessionTooltip, theme: &Theme) -> impl IntoElement {
             div()
                 .w_full()
                 .whitespace_normal()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .child(hover.title.clone()),
         )
         .child(
@@ -1206,7 +1207,7 @@ pub(crate) fn render_side_row(
                                 .min_w_0()
                                 .truncate()
                                 .text_size(TextSize::Default.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 // Keep the user's project hue on the name as
                                 // well as its mark (issue #78).
                                 .text_color(workspace_mark::label_ink(&theme, mark.tint.as_deref()))
@@ -1269,7 +1270,7 @@ pub(crate) fn render_side_row(
                                     .bg(theme.accent.opacity(0.08))
                                     .text_center()
                                     .text_size(TextSize::XSmall.px(&theme))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight::strong())
                                     .text_color(theme.text_secondary)
                                     .child(format!("{count}")),
                             )
@@ -1654,7 +1655,7 @@ pub(crate) fn render_side_row(
                                             .rounded(Radius::Small.px(&theme))
                                             .bg(theme.accent.opacity(0.10))
                                             .text_size(TextSize::XSmall.px(&theme))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .font_weight(weight::strong())
                                             .text_color(theme.accent_text)
                                             .child(tr!("sidebar.current")),
                                     )
@@ -1753,9 +1754,9 @@ fn session_title(
     // row height into the next row. Collapse to one line before truncating.
     let title: SharedString = super::helpers::one_line(&title).into();
     let weight = if active {
-        FontWeight::SEMIBOLD
+        weight::strong()
     } else {
-        FontWeight::NORMAL
+        weight::base()
     };
     let size = TextSize::Default.px(&theme);
     let line_height = BufferLineHeight::Standard.relative();
@@ -1836,7 +1837,7 @@ pub(crate) fn session_menu_popup(
                     .child(
                         div()
                             .text_size(TextSize::Small.px(&theme))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight::strong())
                             .text_color(theme.text_primary)
                             .child(tr!("sidebar.delete_this_session")),
                     )
@@ -2380,7 +2381,7 @@ fn workspace_appearance_picker(
         .child(
             div()
                 .text_size(TextSize::Small.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(tr!("sidebar.icon_and_color")),
         )
@@ -2856,7 +2857,7 @@ pub(crate) fn empty_sessions_state(theme: Theme) -> impl IntoElement + use<> {
         .child(
             div()
                 .text_size(TextSize::Default.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_secondary)
                 .child(tr!("sidebar.no_projects_yet")),
         )

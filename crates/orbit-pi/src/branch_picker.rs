@@ -7,7 +7,7 @@
 
 use gpui::{
     div, point, prelude::*, px, App, Context, ElementId, Entity, FocusHandle, Focusable,
-    FontWeight, IntoElement, MouseDownEvent, ParentElement, Render, ScrollHandle, Styled,
+    IntoElement, MouseDownEvent, ParentElement, Render, ScrollHandle, Styled,
     Subscription, Window,
 };
 
@@ -22,6 +22,7 @@ use crate::theme::tokens::{
     context_menu, input, list, picker, ButtonSize, DynamicSpacing, TextSize,
 };
 use crate::theme::{self, Theme};
+use crate::theme::weight;
 
 const POPOVER_W: f32 = 320.;
 /// Branch rows visible before the list scrolls.
@@ -287,7 +288,7 @@ impl Render for BranchPicker {
                         .child(
                             div()
                                 .text_size(TextSize::Small.px(&theme))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(weight::strong())
                                 .text_color(theme.text_primary)
                                 .child(tr!("branch_picker.create_and_checkout_new_branch")),
                         )
@@ -311,7 +312,7 @@ impl Render for BranchPicker {
                         .raised(theme.action, &theme)
                         .hover(|s| s.raised(theme.action_hover, &theme))
                         .cursor_pointer()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.action_fg)
                         .on_mouse_up(
                             gpui::MouseButton::Left,
@@ -403,9 +404,9 @@ impl Render for BranchPicker {
                         .min_w_0()
                         .truncate()
                         .font_weight(if highlighted || selected {
-                            FontWeight::SEMIBOLD
+                            weight::strong()
                         } else {
-                            FontWeight::NORMAL
+                            weight::base()
                         })
                         .text_color(if highlighted {
                             theme.text_primary
@@ -420,7 +421,7 @@ impl Render for BranchPicker {
                     row.child(
                         div()
                             .flex_none()
-                            .font_weight(FontWeight::NORMAL)
+                            .font_weight(weight::base())
                             .text_size(picker::SECONDARY_TEXT.px(&theme))
                             .text_color(if highlighted || selected {
                                 theme.text_secondary

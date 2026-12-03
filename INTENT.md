@@ -457,6 +457,43 @@ compacted projection" wording in the implementation status below. Live rows keep
 `message_*` events; `get_messages` survives only as pi's own answer to "what does the model see
 right now", which is the inspector's question, not the transcript's.
 
+### D20 — A UI font style is a base weight, not a global override
+
+**Choice:** Settings → Appearance → Type & density has one control, **UI font style**
+(`Regular` / `Thin` / `Light` / `Bold`, weights 400/100/300/700), persisted in
+`~/.orbit-pi/fonts.json` beside the families and inherited from the window root
+(`app/view.rs`), so it reaches every surface that states no weight of its own. Text that does
+state one reads it through `theme::weight`, which derives it from the same preference:
+`base` (body), `medium` = `max(base, 500)` (chips), `strong` = `max(base + 100, 600)` (labels,
+buttons, menu rows — the sites that were literal `SEMIBOLD`), `heavy` = `max(strong + 100, 700)`
+(markdown bold, terminal SGR bold). The composer is the one exception: its typed text is floored at
+`Regular`, because it is read while it is written. Code, diff, and terminal surfaces keep their
+pinned `NORMAL` and ride the code font, untouched.
+
+**Rationale:** the app already had a base weight — 400 on the root, 600 at every control — and one
+setting must not fight the other. Codex desktop is the reference and the cautionary tale in one:
+it paints a single inherited `body { font-weight }` (445, until a release dropped it to 400 and the
+resulting thin, washed-out UI filled an accessibility thread) under fixed emphasis tokens, and its
+later per-surface weight selectors are reported to do nothing at all for faces that ship no such
+weight. So: derive emphasis from the base instead of pinning it (at `Bold` the labels climb rather
+than render lighter than body text), and never claim a weight the selected face does not have.
+Bundled IBM Plex Sans gained Thin/Light/Bold so the four options are visibly different out of the
+box — the platform matches the *nearest* weight and never synthesizes one (the same rule that made
+a `MEDIUM` chip request fall back to Regular), so without those faces three of the four rows would
+be dead. `strong`/`heavy` land on exactly the shipped weights at `Regular`, so a user who never
+opens the setting sees one change and no others: markdown bold in prose paints the Bold face it
+always asked for (`heavy` = 700), where before that request fell through to SemiBold — the only
+weight the bundle used to carry between Regular and nothing. The four enumerated code planes pin
+`weight::code()` instead of inheriting, because a mono container that pinned no weight would now
+paint diff rows and file viewers bold while the code runs beside them stayed regular.
+
+**Consequence:** a user-installed family with no Thin/Light face falls back to its nearest weight
+for those two rows; the row label still reads Thin/Light, and the picker's description says so.
+`assets::tests::the_bundled_ui_family_carries_every_ui_font_style` fails if a face is dropped from
+the bundle, because that failure is otherwise invisible (no compile error, no panic, no change on
+screen). Bold flattening the hierarchy (body 700, emphasis 800 → nearest face 700) is a documented
+limit of the faces, not a bug: at `Bold`, weight stops carrying hierarchy and color and size do.
+
 ## The feature parity contract
 
 Everything below must behave identically in the GPUI app (against the pi CLI) as it does in the
@@ -511,6 +548,18 @@ place, because their caller sends a command the moment the client exists.
 Appearance's interface-font picker includes bundled Onest in Regular, Medium,
 SemiBold, and Bold weights; it works offline without an OS font installation.
 The default interface face and saved font preferences remain unchanged.
+
+Appearance → Type & density carries one **UI font style** control (Regular / Thin /
+Light / Bold, D20). It is the weight interface text inherits: chrome, sidebar, settings,
+the conversation's prose, tool output, and thinking all follow it, while emphasis
+(labels, buttons, menu rows) stays a step above it so the hierarchy never inverts.
+Code blocks, inline code, diffs, and the terminal pin their weights (`weight::code()`) instead of
+inheriting, and the composer's typed text never goes below Regular. The default is Regular, which
+is the typography the app shipped with — with one deliberate exception: markdown bold in prose now
+paints the Bold face it always requested (it previously fell through to SemiBold, the only
+in-between weight the bundle carried), so bold reads as bold instead of as a label. The bundled
+IBM Plex Sans carries Thin, Light, Regular, SemiBold, and Bold; a user-installed family without a
+requested weight paints its nearest face instead.
 
 Done: streaming transcript + virtualization; markdown + highlighting; composer with steering, follow-ups, cancel, autocomplete, attachments; extension dialogs; diff/Review + Git page + GitHub issues/PRs (where `gh` is available); sessions (list/switch/new/delete/clone/cross-workspace) over an Orbit-owned project list (only folders the user added; removing one never touches pi) whose groups sort by activity, added date, name, or session count, with a **warm process pool** (never reaped, D17) so re-opening a session you sent in is a resume, not a Node spawn; Git worktrees as first-class workspaces (`worktree.rs` + the Worktrees page: discovery, create from a new/existing branch, open/rename/move/lock/remove/prune/repair, configurable `.wt` root, optional async setup script with `ORBIT_ROOT_PATH`/`ORBIT_WORKTREE_PATH`, sessions rooted in and restored to the worktree — D14); Explorer project panel + editable Files surface; integrated terminal (⌘J); usage, skills, plugins, models, providers, settings pages; transcript find; image lightbox; theming (dark/light/system, ten Classic palettes plus an opt-in Operational pair) + reduce-motion; localization (ten locales + System, D9); in-app signed updater + Version History; notifications; open-in-editor; signed/notarizable macOS packaging + best-effort Windows/Linux bundles (D5); CI; access modes (a guard, not a sandbox), workflow modes (Plan/Build/Ask per D8), and the auto-title / quota extension bridges (D10); Zed design tokens (D11) with context menus, the tooltip, the extension dialog, the floating modal cards (provider usage / API-key / editor, update dialog, custom UI), the sidebar session / workspace rows, the transcript's message / card chrome, the settings section / group / row chrome, UI type on `TextSize` across every surface, corner radii on `Radius`, and one-shot motion on `AnimationDuration` migrated onto them.
 

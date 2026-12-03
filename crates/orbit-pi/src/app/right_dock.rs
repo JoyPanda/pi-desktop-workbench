@@ -423,7 +423,7 @@ impl OrbitApp {
             div()
                 .min_w_0()
                 .truncate()
-                .font_weight(weight::FUNCTIONAL)
+                .font_weight(weight::strong())
                 .text_color(text_color)
                 .child(title),
         )

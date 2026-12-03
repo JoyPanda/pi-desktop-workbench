@@ -4,6 +4,7 @@ use crate::theme::tokens::{
     self, button, chip, context_menu, input, list, list_item, panel, picker, ButtonSize,
     DynamicSpacing, IconSize, Radius, StyledExt, TextSize,
 };
+use crate::theme::weight;
 use crate::usage::tooltip::Tooltip;
 use gpui::{Font, FontFeatures, FontStyle, InteractiveElement};
 
@@ -66,7 +67,7 @@ pub(crate) fn queue_row(
                 .pt(px(1.))
                 .text_size(TextSize::XSmall.px(&theme))
                 .line_height(TextSize::XSmall.line_height(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(if follow {
                     theme.text_muted
                 } else {
@@ -355,7 +356,7 @@ pub(crate) fn picker_entry<E: Styled>(el: E, theme: &Theme) -> E {
         .items_center()
         .gap(list_item::content_gap(theme))
         .text_size(picker::TEXT.px(theme))
-        .font_weight(tokens::weight::FUNCTIONAL)
+        .font_weight(weight::strong())
 }
 
 /// Collapse embedded newlines and whitespace runs to single spaces so a
@@ -463,7 +464,7 @@ pub(crate) fn mode_menu_row(
             .flex_shrink(1.)
             .min_w_0()
             .truncate()
-            .font_weight(tokens::weight::FUNCTIONAL)
+            .font_weight(weight::strong())
             .text_color(if lit {
                 theme.text_primary
             } else {
@@ -478,7 +479,7 @@ pub(crate) fn mode_menu_row(
             .flex_1()
             .min_w_0()
             .truncate()
-            .font_weight(gpui::FontWeight::NORMAL)
+            .font_weight(weight::base())
             .text_size(picker::SECONDARY_TEXT.px(&theme))
             .text_color(theme.text_muted)
             .child(description),
@@ -514,7 +515,7 @@ pub(crate) fn button_frame<E: Styled + gpui::InteractiveElement>(
         .rounded(button::radius(size).px(theme))
         .whitespace_nowrap()
         .text_size(button::label_size(size).px(theme))
-        .font_weight(tokens::weight::FUNCTIONAL)
+        .font_weight(weight::strong())
         .line_height(relative(1.))
         .focus(|style| style.border_1().border_color(theme.focus_ring))
 }
@@ -639,7 +640,7 @@ pub(crate) fn empty_state(
             div()
                 .mt(DynamicSpacing::Base16.px(&theme))
                 .text_size(TextSize::Default.px(&theme))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight::strong())
                 .text_color(theme.text_primary)
                 .child(title.to_string()),
         );
@@ -813,7 +814,7 @@ pub(crate) fn star_project_banner(
                     div()
                         .truncate()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(tr!("sidebar.star_orbit")),
                 )
@@ -1231,7 +1232,7 @@ pub(crate) fn file_type_tile(path: &str, tile: Pixels, theme: Theme) -> AnyEleme
         .bg(color.opacity(0.16))
         .text_size(size)
         .line_height(size)
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(weight::strong())
         .text_color(color)
         .child(label.to_string())
         .into_any_element()
@@ -1287,7 +1288,7 @@ pub(crate) fn file_badge(path: &str, theme: Theme) -> AnyElement {
         .justify_center()
         .text_size(theme.ui_px(7.5))
         .line_height(theme.ui_px(8.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(weight::strong())
         .text_color(color)
         .child(label.to_string())
         .into_any_element()

@@ -16,7 +16,7 @@
 use alacritty_terminal::term::TermMode;
 use gpui::{
     deferred, div, prelude::*, px, App, ClickEvent, Context, Entity, FocusHandle, Focusable, Font,
-    FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render, ScrollHandle,
+    KeyDownEvent, MouseButton, MouseDownEvent, Pixels, Render, ScrollHandle,
     SharedString, StyledText, Window,
 };
 use serde_json::Value;
@@ -25,6 +25,7 @@ use crate::app::{icon, icon_button_frame, TipExt};
 use crate::terminal::encode_key;
 use crate::theme;
 use crate::theme::tokens::{panel, ButtonSize, DynamicSpacing, IconSize, StyledExt, TextSize};
+use crate::theme::weight;
 use crate::widgets;
 
 /// Column budget the host offers the component: the card is exactly this many
@@ -329,7 +330,7 @@ impl Render for CustomUi {
             .child(
                 div()
                     .text_size(TextSize::Small.px(&theme))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight::strong())
                     .text_color(theme.text_muted)
                     .child(SharedString::from("Extension UI")),
             );
@@ -351,7 +352,7 @@ impl Render for CustomUi {
                         .min_w_0()
                         .truncate()
                         .text_size(TextSize::Small.px(&theme))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .text_color(theme.text_primary)
                         .child(SharedString::from(title.to_string())),
                 );

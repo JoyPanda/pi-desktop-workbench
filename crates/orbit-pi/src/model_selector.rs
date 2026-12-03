@@ -27,7 +27,7 @@
 
 use gpui::{
     div, point, prelude::*, px, AnyElement, App, Context, ElementId, Entity, FocusHandle,
-    Focusable, FontWeight, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
+    Focusable, IntoElement, MouseButton, MouseDownEvent, ParentElement, Render,
     ScrollHandle, SharedString, Styled, Window,
 };
 use std::time::{Duration, Instant};
@@ -1275,7 +1275,7 @@ fn group_header(
                 )
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(weight::strong())
                         .child(label.to_string()),
                 )
                 .child(div().flex_1())
@@ -1313,10 +1313,10 @@ fn empty_state(kind: PickerKind, theme: Theme) -> impl IntoElement + use<> {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(div().font_weight(weight::strong()).child(title))
                     .child(
                         div()
-                            .font_weight(FontWeight::NORMAL)
+                            .font_weight(weight::base())
                             .text_size(picker::SECONDARY_TEXT.px(&theme))
                             .child(hint),
                     ),
@@ -1370,7 +1370,7 @@ fn label_column<P: IntoElement, S: IntoElement>(
     let secondary_text = div()
         .w_full()
         .truncate()
-        .font_weight(FontWeight::NORMAL)
+        .font_weight(weight::base())
         .text_size(picker::SECONDARY_TEXT.px(&theme))
         .line_height(line_box(picker::SECONDARY_TEXT))
         .text_color(if selected || highlighted {
@@ -1395,7 +1395,7 @@ fn label_column<P: IntoElement, S: IntoElement>(
                 .w_full()
                 .truncate()
                 .line_height(line_box(picker::TEXT))
-                .font_weight(weight::FUNCTIONAL)
+                .font_weight(weight::strong())
                 .text_color(if selected {
                     theme.text_primary
                 } else {
