@@ -199,6 +199,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The run footer's usage metric reads at the timestamp's size.** `↑in ↓out ·
+  cached · tok/s` set no type step, so it inherited gpui's window default (a
+  16px face with a 26px line box) beside a 12/18 timestamp in a 22px row, and
+  read a full step larger than the date next to it. The footer now carries the
+  aside step as its inherited style, so every piece of footnote metadata lands
+  on one step while status text ("Stopped", "Working for…") keeps its
+  semibold body step.
+
 - **The queued-prompt bar's X puts the messages back in the input.** Clicking
   it used to drop the pending follow-ups and steers while the run kept going,
   so the only way to recover them was to retype. It now restores that text

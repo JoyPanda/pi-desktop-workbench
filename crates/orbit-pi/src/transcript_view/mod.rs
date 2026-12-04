@@ -1162,6 +1162,70 @@ mod tests {
             "the chip opens the whole turn"
         );
     }
+    /// The footer is one type step. It used to be two: the timestamp was
+    /// [`Role::Aside`] (12/18) while the usage metric beside it set no style and
+    /// inherited gpui's window default, which is not on this app's scale. A
+    /// helper-only assertion cannot see that — the style is inherited, not
+    /// named — so this paints the real footer and compares the two texts' line
+    /// boxes.
+    #[gpui::test]
+    fn the_footer_paints_one_type_step(cx: &mut gpui::TestAppContext) {
+        struct FooterProbe {
+            theme: Theme,
+            hovered: Rc<Cell<Option<usize>>>,
+        }
+        impl gpui::Render for FooterProbe {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().w(px(560.)).child(render_message_footer(
+                    "reply".to_string(),
+                    0,
+                    Some(footer_time_stamp("Today 12:19 PM".to_string(), self.theme)),
+                    Some(MessageUsage {
+                        input: 30_600,
+                        output: 1_700,
+                        cache_read: 20_000,
+                        cache_write: 0,
+                        total: 32_300,
+                        cost: Some(0.01),
+                    }),
+                    None,
+                    false,
+                    false,
+                    self.theme,
+                    Rc::new(RefCell::new(HashMap::new())),
+                    self.hovered.clone(),
+                    None,
+                ))
+            }
+        }
+
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = Theme::for_id(theme::ThemeKey::ORBIT);
+        let probe = cx.update(|_, cx| {
+            cx.new(|_| FooterProbe {
+                theme,
+                hovered: Rc::new(Cell::new(None)),
+            })
+        });
+        let _ = cx.draw(point(px(0.), px(0.)), gpui::size(px(560.), px(400.)), |_, _| {
+            probe.clone().into_any_element()
+        });
+
+        let stamp = cx.debug_bounds("footer-time-stamp").expect("the timestamp");
+        let metric = cx
+            .debug_bounds("usage-metric-label")
+            .expect("the usage metric");
+        assert_eq!(
+            stamp.size.height, metric.size.height,
+            "the metric and the timestamp paint on the same line box"
+        );
+        assert_eq!(
+            stamp.size.height,
+            theme.aside_line_px(),
+            "the footer's step is the aside pair"
+        );
+    }
 
     /// The run footer (copy + time + usage) lives once, on the tail summary;
     /// the last message's own footer steps aside so the details don't repeat.

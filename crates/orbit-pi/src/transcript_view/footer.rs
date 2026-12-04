@@ -65,7 +65,13 @@ pub(crate) fn footer_time_stamp(text: String, theme: Theme) -> AnyElement {
                 .items_center()
                 .text_color(theme.text_muted),
         )
-        .child(text)
+        .child(
+            div()
+                // The app addresses the stamp's text by this selector (tests and
+                // nothing else).
+                .debug_selector(|| "footer-time-stamp".to_string())
+                .child(text),
+        )
         .into_any_element()
 }
 
@@ -114,12 +120,19 @@ pub(crate) fn render_message_footer(
         copied_at.borrow_mut().insert(ix, Instant::now());
         cx.refresh_windows();
     });
+    // The footer is footnote metadata, so it carries the aside step as its
+    // inherited style: every text in it lands on one type step instead of on
+    // gpui's window default (which is not on this app's scale at all — the
+    // usage metric used to inherit `rems(1.)` while the timestamp beside it
+    // was 12/18). A child that is a status rather than metadata — "Stopped",
+    // "Working for…" — sets [`Role::BodyStrong`] and wins over this.
     let mut footer = div()
         .h(FOOTER_BUTTON.height(&theme))
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base01.px(&theme))
         .when(align_right, |row| row.justify_end());
+    footer = Role::Aside.of(&theme).apply(footer);
     if align_right {
         // Right-aligned footer: timestamp first, then actions.
         if let Some(stamp) = stamp {
@@ -205,7 +218,13 @@ pub(crate) fn usage_metric(
         .flex()
         .items_center()
         .text_color(theme.text_muted)
-        .child(label)
+        .child(
+            div()
+                // The app addresses the metric's text by this selector (tests and
+                // nothing else).
+                .debug_selector(|| "usage-metric-label".to_string())
+                .child(label),
+        )
         .on_hover(move |is_hovered, _, cx| {
             let next = if *is_hovered { Some(ix) } else { None };
             if hovered_usage.get() != next {
