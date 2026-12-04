@@ -319,6 +319,9 @@ impl AppearancePrefs {
         self.accent_color.apply(theme)
     }
 
+    /// Read at startup only — a test build takes [`Self::default`] instead (see
+    /// [`crate::theme::init`]), so this is compiled for production alone.
+    #[cfg(not(test))]
     pub(super) fn load() -> Self {
         match std::fs::read_to_string(persist_path()) {
             Ok(raw) => Self::parse(&raw),

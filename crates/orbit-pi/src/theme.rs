@@ -230,6 +230,9 @@ impl UiPrefs {
             .join("ui.json")
     }
 
+    /// Read at startup only — a test build takes [`Self::default`] instead (see
+    /// [`init`]), so this is compiled for production alone.
+    #[cfg(not(test))]
     fn load() -> Self {
         let Ok(raw) = std::fs::read_to_string(Self::persist_path()) else {
             return Self::default();
@@ -437,6 +440,9 @@ impl FontPrefs {
             .join("fonts.json")
     }
 
+    /// Read at startup only — a test build takes [`Self::default`] instead (see
+    /// [`init`]), so this is compiled for production alone.
+    #[cfg(not(test))]
     fn load() -> Self {
         let Ok(raw) = std::fs::read_to_string(Self::persist_path()) else {
             return Self::default();
@@ -991,21 +997,31 @@ fn persist_path() -> PathBuf {
 /// Install the persisted appearance (System by default) and font preferences.
 pub fn init(cx: &mut App) {
     load_install_themes();
-    let prefs = AppearancePrefs::load();
-    cx.set_global(prefs);
+    // A test build never resolves the developer's own `~/.orbit-pi` keys. These
+    // preferences land in process-global statics — `Theme::for_id` reads the
+    // base interface weight from `UI_FONT_STYLE` — so one test loading a real
+    // `fonts.json` that says Bold would restyle the prose of every test that
+    // runs after it, which is exactly the kind of order-dependent failure this
+    // avoids. The persisted payloads are covered through `from_value` / `parse`
+    // instead, which take the JSON as data.
+    #[cfg(test)]
+    let (appearance, ui, fonts) =
+        (AppearancePrefs::default(), UiPrefs::default(), FontPrefs::default());
+    #[cfg(not(test))]
+    let (appearance, ui, fonts) = (AppearancePrefs::load(), UiPrefs::load(), FontPrefs::load());
+    cx.set_global(appearance);
     cx.set_global(
-        prefs.apply(Theme::for_id(prefs.resolve(cx.window_appearance())).with_ui(UiPrefs::load())),
+        appearance.apply(Theme::for_id(appearance.resolve(cx.window_appearance())).with_ui(ui)),
     );
-    let prefs = FontPrefs::load();
     *UI_FONT_FAMILY
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_family.clone();
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = fonts.ui_font_family.clone();
     *CODE_FONT_FAMILY
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.code_font_family.clone();
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = fonts.code_font_family.clone();
     *UI_FONT_STYLE
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = prefs.ui_font_style;
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = fonts.ui_font_style;
 }
 
 /// Current theme. Panics if [`init`] has not run.

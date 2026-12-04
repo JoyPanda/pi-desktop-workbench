@@ -1603,7 +1603,7 @@ mod tests {
         use gpui::{point, size};
 
         let cx = cx.add_empty_window();
-        cx.update(|_, app| crate::theme::init(app));
+        cx.update(|_, app| crate::theme::install_test_theme(app, crate::theme::ThemeKey::ORBIT));
         let viewer = cx.new(|cx| FileViewer::new(Rc::new(|_| {}), cx));
         viewer.update(cx, |viewer, cx| {
             for index in 0..12 {
