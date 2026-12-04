@@ -149,8 +149,16 @@ pub struct Theme {
     pub syn_literal: Hsla,
     pub syn_meta: Hsla,
     pub syn_operator: Hsla,
-    /// Inline-code chip wash. The wash is the accent at low alpha unless the
-    /// theme sets `output.inlineCodeBg`.
+    /// Inline-code chip fill. A translucent neutral ink wash — 9% in dark, 6% in
+    /// light, which lands near #2A2A2A / #E8E8E8 on the default canvases, the
+    /// weight Cursor and VS Code paint inline code at (`textCodeBlock.background`,
+    /// #2A2A2A / #EEEEEE) — unless the theme sets its own `output.inlineCodeBg`.
+    /// It is never the accent: inline code is content, and an accent-hued wash
+    /// on every backticked identifier spends the palette's identity hue on prose
+    /// (DESIGN.md, "The Machine-Text Rule"). It stays translucent on purpose:
+    /// prose also lands on the user bubble and the quote plane, which share the
+    /// ink the wash derives from, so a fill would vanish inside a prompt that
+    /// quotes a path.
     pub inline_code_bg: Hsla,
     /// Set only when the theme file names an inline-code foreground. Paint
     /// falls back to the surrounding prose ink when this is `None`.
@@ -863,12 +871,15 @@ impl Theme {
         let text = hex(p.text);
         let accent = hex(p.accent);
         let assistant = hex(p.assistant_text);
-        let (wash, wash_strong, border_strong, contact) = match mode {
-            ThemeMode::Dark => (0.05, 0.09, 0.14, 0.32),
-            ThemeMode::Light => (0.06, 0.10, 0.16, 0.10),
+        // `chip` is the inline-code wash weight: it composites on every plane
+        // prose lands on, and dark ≈ #2A2A2A over the default canvas matches
+        // the reference editors' chip.
+        let (wash, wash_strong, border_strong, contact, chip) = match mode {
+            ThemeMode::Dark => (0.05, 0.09, 0.14, 0.32, 0.09),
+            ThemeMode::Light => (0.06, 0.10, 0.16, 0.10, 0.06),
         };
         let color = |value: Option<u32>, fallback: Hsla| value.map(hex).unwrap_or(fallback);
-        let inline_bg = color(record.output.inline_code_bg, accent.opacity(0.10));
+        let inline_bg = color(record.output.inline_code_bg, text.opacity(chip));
         Self {
             theme_id: record.key,
             mode,
@@ -1547,6 +1558,69 @@ mod tests {
         assert_ne!(dark.background, hex(0x000000));
         assert_ne!(light.background, hex(0xFFFFFF));
         assert_ne!(dark.text_primary, light.text_primary);
+    }
+
+    /// Composite a translucent paint over a plane, in the sRGB space GPUI
+    /// blends in (`Hsla` → `Rgba` keeps the encoded components). A plane that
+    /// carries its own alpha is flattened onto the canvas before it is used,
+    /// otherwise two translucent roles are compared as if both were opaque.
+    fn over(paint: Hsla, plane: Hsla) -> Hsla {
+        let (a, p, b) = (
+            paint.a,
+            gpui::Rgba::from(paint),
+            gpui::Rgba::from(plane),
+        );
+        gpui::Rgba {
+            r: p.r * a + b.r * (1. - a),
+            g: p.g * a + b.g * (1. - a),
+            b: p.b * a + b.b * (1. - a),
+            a: 1.,
+        }
+        .into()
+    }
+
+    /// Inline code is a neutral chip, never the accent. The chip is a
+    /// translucent ink wash — 9% in dark, 6% in light — which lands near
+    /// #2A2A2A / #E8E8E8 on the default canvases, the weight Cursor and VS Code
+    /// paint inline code at (`textCodeBlock.background`, #2A2A2A / #EEEEEE). A
+    /// theme file may still pin `output.inlineCodeBg`, and then tracking the
+    /// plane prose lands on is that theme's problem. An accent-hued wash on
+    /// every backticked identifier spends the palette's identity hue on prose
+    /// and breaks the One Accent Rule as soon as the agent quotes a path.
+    ///
+    /// The chip is a wash, not a fill, and the planes prose lands on are the
+    /// guard: the user bubble and the quote body share the ink the chip derives
+    /// from, so a fill (or a wash faded to nothing) goes invisible exactly
+    /// where a prompt quotes code.
+    #[test]
+    fn inline_code_chip_is_a_neutral_well() {
+        for id in bundled_keys() {
+            let t = Theme::for_id(id);
+            assert!(
+                t.inline_code_bg.s < 0.15,
+                "{id:?}: the chip carries a hue instead of neutral ink"
+            );
+            assert!(
+                (0.05..0.5).contains(&t.inline_code_bg.a),
+                "{id:?}: chip alpha {} is outside the wash band",
+                t.inline_code_bg.a
+            );
+            let canvas = t.background;
+            for (plane_name, plane) in [
+                ("canvas", canvas),
+                ("user bubble", over(t.output_user_bg, canvas)),
+                ("quote", over(t.output_quote_bg, canvas)),
+                ("card", over(t.surface_elevated, canvas)),
+                ("table header", over(t.overlay, canvas)),
+            ] {
+                let chip = over(t.inline_code_bg, plane);
+                assert!(
+                    theme_contrast(chip, plane) >= 1.08,
+                    "{id:?}: chip on the {plane_name} is only {:.3}:1",
+                    theme_contrast(chip, plane)
+                );
+            }
+        }
     }
 
     /// Every palette resolves the complete semantic vocabulary. A missing or

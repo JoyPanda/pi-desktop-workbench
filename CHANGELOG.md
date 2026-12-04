@@ -83,6 +83,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Inline code is a neutral chip, not an accent wash.** Every backticked
+  identifier, path, and hash sat on the palette's identity hue (`accent` at
+  10%, or 14% under a custom accent color), so an English-laced reply turned
+  three tokens into three accent bars and spent the accent on content. Inline
+  code now fills with a 9% ink wash (6% in light) — the weight Cursor and VS
+  Code paint (`textCodeBlock.background`, #2A2A2A / #EEEEEE) — and Codex's
+  foreground-only treatment stays the reference for the alternative. It is a
+  wash rather than a fill because prose also lands on the user bubble and the
+  quote body, which share the ink it derives from: a fill disappears there.
+  The `cursor-dark` and `vscode-*` palettes derive the chip too instead of
+  pinning their editor's opaque value, which only read on the canvas it was
+  sampled from. The renderer marks exactly the spans the source backticked —
+  no heuristic decides which tokens deserve a chip — and a custom accent color
+  recolors chrome and selection without touching prose.
+
 - **The changed-files card lists every file, and each row opens its own.**
   Show more used to stop at 12 files with a "Showing first 12 of N" note; it
   now lists every file the turn changed, with no ceiling — the card is a list

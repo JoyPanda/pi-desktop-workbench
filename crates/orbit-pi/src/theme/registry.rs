@@ -1370,6 +1370,41 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// A theme file may pin its own inline-code chip; the neutral wash is a
+    /// default, not an override. The bundled palettes derive it, but the field
+    /// stays an extension point for a theme that wants its editor's exact
+    /// `textCodeBlock.background`.
+    #[test]
+    fn a_theme_file_can_pin_the_inline_code_chip() {
+        let dir = temp_dir("inline-chip");
+        std::fs::write(
+            dir.join("chip.json"),
+            r##"{
+                "name": "Chip",
+                "themes": [{
+                    "id": "chip-dark",
+                    "name": "Chip Dark",
+                    "appearance": "dark",
+                    "colors": { "background": "#181818", "elevated": "#292929" },
+                    "output": { "inlineCodeBg": "#2A2A2A" }
+                }]
+            }"##,
+        )
+        .unwrap();
+        let registry = registry_from(&dir);
+        let theme = registry
+            .build(ThemeKey::intern("chip-dark"), UiPrefs::default())
+            .unwrap();
+        let expected = super::super::hex(0x2A2A2A);
+        assert_eq!(theme.inline_code_bg, expected);
+        assert_ne!(
+            theme.inline_code_bg,
+            theme.output_user_bg,
+            "a pinned chip is still not the bubble fill"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn editor_size_does_not_grow_aside_text() {
         let theme = Theme::for_id(ThemeKey::ORBIT_AZURE).with_ui(UiPrefs {

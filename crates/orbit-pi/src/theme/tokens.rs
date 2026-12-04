@@ -1513,8 +1513,8 @@ pub mod conversation {
     pub enum Role {
         /// Reading prose: 14/24 regular — gpui-base `sm`'s size on the
         /// transcript's 24px body line. The line stays 24 because an inline
-        /// code wash paints at the line box, and a 20px box lets the next
-        /// line's wash paint through the previous one.
+        /// code chip paints at the line box, and a 20px box lets the next
+        /// line's chip paint through the previous one.
         Prose,
         /// Card body text: 13/18 regular — our UI default step.
         Body,

@@ -160,7 +160,7 @@ accent. Alternate palettes keep their own signature hue inside the same grammar.
 
 ### Primary
 - **Accent** (#286CF0 both modes): primary actions, selection accents, focus, links, the
-  active data series, the caret, and the inline-code wash. `accent` is the fill role;
+  active data series, and the caret. `accent` is the fill role;
   `accent_text` (#6EA0FF dark / #1F5DD8 light) is the readable foreground role for
   links, icons, keywords, and mentions. `accent_fg` is white on the fill. Never
   decoration, never a large fill outside a primary control.
@@ -187,6 +187,21 @@ accent-colored, one of them is wrong.
 
 **The Ink Weight Rule.** Emphasis comes from ink weight and size, never from hue.
 A number that must shout gets `text` + a larger size, not a color.
+
+**The Machine-Text Rule.** Inline code is marked by the mono face on a neutral
+chip — never the accent. It is content, so it sits outside the accent economy: an
+accent-hued wash on every backticked identifier spends the palette's identity hue
+on prose and breaks the One Accent Rule the moment an agent quotes paths,
+commands, and hashes. The chip is a 9% ink wash in dark, 6% in light — near
+#2A2A2A / #E8E8E8 on the default canvases — and never the `elevated` surface. A
+theme file may pin its own `output.inlineCodeBg`, but the derived default is a
+wash so that it composites on every plane prose lands on: the user bubble and the
+quote body share the ink it is derived from, and a fill goes invisible there.
+This is the reference behaviour, not an invention: Cursor and VS Code paint
+inline code with `textCodeBlock.background` (#2A2A2A / #EEEEEE), which is the
+weight this derives, and Codex paints it with a foreground from the syntax theme
+and no fill at all. Do not add a heuristic that decides which tokens deserve the
+chip — the renderer marks exactly the spans the source backticked.
 
 **The Surface Ramp Rule.** On dark palettes `raised` clears both the canvas and the
 chrome plane, and each state steps up from there — `canvas ≤ raised`, `sidebar ≤

@@ -159,7 +159,8 @@ impl AccentColor {
             theme.action_fg = foreground;
             theme.surface_selected = base.opacity(0.14);
             theme.selection = base.opacity(0.14);
-            theme.inline_code_bg = base.opacity(0.14);
+            // Inline code keeps the palette's neutral chip: the custom accent
+            // is a chrome and selection role, never a content wash.
             return theme;
         }
         let id = match (self, theme.mode) {
@@ -609,6 +610,9 @@ mod tests {
                 assert_eq!(theme.success, base.success);
                 assert_eq!(theme.error, base.error);
                 assert_eq!(theme.info, base.info);
+                // A custom accent recolors chrome and selection, never content:
+                // inline code keeps the palette's neutral chip.
+                assert_eq!(theme.inline_code_bg, base.inline_code_bg);
             }
         }
     }

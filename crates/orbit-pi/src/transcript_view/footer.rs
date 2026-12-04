@@ -875,8 +875,8 @@ pub(crate) fn render_line_delta(added: u64, removed: u64, theme: Theme) -> impl 
 
 // ── Markdown ────────────────────────────────────────────────────────────────
 // Markdown styling: 14px/24px body. Cursor's conversation line is 22, but
-// GPUI paints inline-code backgrounds on the whole line box, so 14/22 lets a
-// wrapped line's wash paint through the line above (see `paragraph_text`).
+// GPUI paints inline-code chips on the whole line box, so 14/22 lets a
+// wrapped line's chip paint through the line above (see `paragraph_text`).
 // Headings follow the agent-transcript ems at a 1.42 line height:
 // h1/h2/h3/h4 at 20/28, 18/26, 17/24, 14/20 — authored ladder for a document
 // the reader opened. Agent output (the transcript's rows and the subagent

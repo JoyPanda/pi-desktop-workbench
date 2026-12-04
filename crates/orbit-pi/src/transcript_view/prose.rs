@@ -108,7 +108,8 @@ pub(crate) fn inline_runs(
         }
         // Only links take the output link color — they are the interactive
         // token. Inline code keeps the surrounding ink unless the theme sets
-        // its own inline foreground, and is marked by the mono face and wash.
+        // its own inline foreground, and is marked by the mono face and the
+        // neutral chip fill behind it.
         let color = if span.link.is_some() {
             theme.output_link
         } else if span.code {
@@ -196,9 +197,9 @@ pub(crate) fn ui_font() -> Font {
 /// selectable and links resolve through the panel's mouse handlers; outside
 /// it (the skills viewer) the plain clickable [`InteractiveText`] is kept.
 ///
-/// Line height must clear inline-code backgrounds. GPUI paints a run
-/// background at the line box height, so 14/24 stays inside the line. 14/22
-/// let the next wrapped line paint through the previous wash.
+/// Line height must clear inline-code chips. GPUI paints a run background at
+/// the line box height, so 14/24 stays inside the line. 14/22 let the next
+/// wrapped line paint through the previous chip.
 pub(crate) fn paragraph_text(
     text: &RichText,
     role: TextRole,
