@@ -1043,6 +1043,126 @@ mod tests {
         assert_eq!(changed_files_title(2), "Changed 2 files");
     }
 
+    /// Collapsed the card is a fixed preview; expanded it lists every file,
+    /// with no ceiling of its own.
+    #[test]
+    fn expanding_lists_every_changed_file() {
+        assert_eq!(changed_files_visible(0, false), 0);
+        assert_eq!(changed_files_visible(2, false), 2);
+        assert_eq!(changed_files_visible(9, false), CHANGED_FILES_PREVIEW_LIMIT);
+        assert_eq!(changed_files_visible(2, true), 2);
+        assert_eq!(changed_files_visible(9, true), 9);
+        assert_eq!(changed_files_visible(240, true), 240);
+    }
+
+    /// The card's three controls stay distinct: a file row hands its own path to
+    /// the Review opener, the card's Review chip opens the whole turn (`None`),
+    /// and the row's copy control copies the path it displays without
+    /// navigating. The wiring lives in a paint closure — a helper-only assertion
+    /// would stay green with the row inert — so this clicks painted bounds.
+    #[gpui::test]
+    fn changed_file_rows_open_their_file_and_copy_does_not_navigate(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::Modifiers;
+
+        struct FilesCardView {
+            theme: Theme,
+            files: Vec<(String, u64, u64)>,
+            opened: Rc<RefCell<Vec<Option<String>>>>,
+            expanded_files: Rc<RefCell<HashSet<usize>>>,
+            copied_paths: CopiedPaths,
+            scroller: MessageScrollerState,
+        }
+        impl gpui::Render for FilesCardView {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let opened = self.opened.clone();
+                let opener: ReviewOpener =
+                    Rc::new(move |path, _, _| opened.borrow_mut().push(path));
+                div().w(px(700.)).child(render_changed_files(
+                    &self.files,
+                    self.theme,
+                    None,
+                    0,
+                    None,
+                    true,
+                    self.expanded_files.clone(),
+                    self.copied_paths.clone(),
+                    self.scroller.clone(),
+                    Some(opener),
+                ))
+            }
+        }
+
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let opened: Rc<RefCell<Vec<Option<String>>>> = Rc::new(RefCell::new(Vec::new()));
+        // The card is the window's root, not a `draw` probe: `on_click` only
+        // records a down whose hitbox is hovered and then fires on the up that
+        // follows, so the frame's hitboxes and listeners have to survive the
+        // repaints both events cause. A probe frame is replaced by the root on
+        // the first repaint (see `test_harness::type_keys`), which would drop
+        // the row's own listener between the down and the up.
+        cx.replace_root_view(|_, _| FilesCardView {
+            theme: Theme::for_id(theme::ThemeKey::ORBIT),
+            files: vec![
+                ("crates/lib.rs".to_string(), 3, 1),
+                ("crates/other.rs".to_string(), 2, 0),
+            ],
+            opened: opened.clone(),
+            expanded_files: Rc::new(RefCell::new(HashSet::new())),
+            copied_paths: Rc::new(RefCell::new(HashMap::new())),
+            scroller: MessageScrollerState::new(1),
+        });
+        let paint = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        // A pointer arrives before it presses; the move is also what makes the
+        // row hovered for `on_click`'s down handler.
+        let move_over = |cx: &mut gpui::VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+            cx.simulate_mouse_move(at, None, Modifiers::none());
+        };
+
+        paint(cx);
+        let row = cx
+            .debug_bounds("changed-file-row-0-1")
+            .expect("the second file row");
+        move_over(cx, row.center());
+        cx.simulate_click(row.center(), Modifiers::none());
+        paint(cx);
+        assert_eq!(
+            *opened.borrow(),
+            vec![Some("crates/other.rs".to_string())],
+            "a row opens its own file"
+        );
+
+        let copy = cx
+            .debug_bounds("copy-changed-file-0-1")
+            .expect("the second row's copy control");
+        move_over(cx, copy.center());
+        cx.simulate_click(copy.center(), Modifiers::none());
+        paint(cx);
+        assert_eq!(opened.borrow().len(), 1, "copying does not navigate");
+        let clipboard = cx.update(|_, cx| cx.read_from_clipboard());
+        assert_eq!(
+            clipboard.and_then(|item| item.text()),
+            Some("crates/other.rs".to_string()),
+            "copy carries the path the row displays"
+        );
+
+        let chip = cx
+            .debug_bounds("review-changes-0")
+            .expect("the card's Review chip");
+        move_over(cx, chip.center());
+        cx.simulate_click(chip.center(), Modifiers::none());
+        assert_eq!(
+            *opened.borrow(),
+            vec![Some("crates/other.rs".to_string()), None],
+            "the chip opens the whole turn"
+        );
+    }
+
     /// The run footer (copy + time + usage) lives once, on the tail summary;
     /// the last message's own footer steps aside so the details don't repeat.
     #[test]
@@ -2675,6 +2795,7 @@ mod tests {
             expanded_tools: Rc::new(RefCell::new(HashSet::new())),
             copied: Rc::new(RefCell::new(HashMap::new())),
             copied_sections: Rc::new(RefCell::new(HashMap::new())),
+            copied_paths: Rc::new(RefCell::new(HashMap::new())),
             expanded_sections: Rc::new(RefCell::new(HashSet::new())),
             expanded_blocks: Rc::new(RefCell::new(HashSet::new())),
             thinking_scrolls: Rc::new(RefCell::new(HashMap::new())),

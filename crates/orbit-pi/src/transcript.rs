@@ -948,6 +948,7 @@ pub(crate) fn diff_from_message(value: &Value) -> (u64, u64) {
 type ExpandedActivities = Rc<RefCell<HashMap<(usize, usize), bool>>>;
 type ExpandedTools = Rc<RefCell<HashSet<(usize, usize)>>>;
 type CopiedSections = Rc<RefCell<HashMap<(usize, usize, u8), Instant>>>;
+type CopiedPaths = Rc<RefCell<HashMap<(usize, usize), Instant>>>;
 /// Tool detail sections expanded past their collapsed preview, keyed
 /// `(message_ix, flat_tool_ix, section)`.
 type ExpandedSections = Rc<RefCell<HashSet<(usize, usize, u8)>>>;
@@ -1059,6 +1060,8 @@ pub struct Transcript {
     expanded_tools: ExpandedTools,
     /// Per detail-section copy feedback, keyed `(message_ix, tool_ix, section)`.
     copied_sections: CopiedSections,
+    /// Per changed-file row copy feedback, keyed `(message_ix, file_ix)`.
+    copied_paths: CopiedPaths,
     /// Tool output sections expanded past their collapsed preview.
     expanded_sections: ExpandedSections,
     /// Code blocks expanded past their collapsed preview.
@@ -1181,6 +1184,7 @@ impl Transcript {
             expanded_tools: Rc::new(RefCell::new(HashSet::new())),
             copied: Rc::new(RefCell::new(HashMap::new())),
             copied_sections: Rc::new(RefCell::new(HashMap::new())),
+            copied_paths: Rc::new(RefCell::new(HashMap::new())),
             expanded_sections: Rc::new(RefCell::new(HashSet::new())),
             expanded_blocks: Rc::new(RefCell::new(HashSet::new())),
             thinking_scrolls: Rc::new(RefCell::new(HashMap::new())),
@@ -1529,6 +1533,7 @@ impl Transcript {
         self.expanded_tools.borrow_mut().clear();
         self.copied.borrow_mut().clear();
         self.copied_sections.borrow_mut().clear();
+        self.copied_paths.borrow_mut().clear();
         self.expanded_sections.borrow_mut().clear();
         self.expanded_blocks.borrow_mut().clear();
         self.thinking_scrolls.borrow_mut().clear();
@@ -1587,6 +1592,7 @@ impl Transcript {
         self.expanded_tools.borrow_mut().clear();
         self.copied.borrow_mut().clear();
         self.copied_sections.borrow_mut().clear();
+        self.copied_paths.borrow_mut().clear();
         self.expanded_sections.borrow_mut().clear();
         self.expanded_blocks.borrow_mut().clear();
         self.thinking_scrolls.borrow_mut().clear();
@@ -2741,6 +2747,11 @@ impl Transcript {
             .into_iter()
             .map(|((ix, n, s), at)| ((shift(ix), n, s), at))
             .collect();
+        let old = std::mem::take(&mut *self.copied_paths.borrow_mut());
+        *self.copied_paths.borrow_mut() = old
+            .into_iter()
+            .map(|((ix, f), at)| ((shift(ix), f), at))
+            .collect();
         let old = std::mem::take(&mut *self.expanded_blocks.borrow_mut());
         *self.expanded_blocks.borrow_mut() = old
             .into_iter()
@@ -3329,13 +3340,15 @@ impl Transcript {
     /// Drop stale Copy feedback. Returns true while any entry still needs a tick.
     pub fn prune_copy_feedback(&self) -> bool {
         let mut copied = self.copied.borrow_mut();
-        if copied.is_empty() {
+        let mut sections = self.copied_sections.borrow_mut();
+        let mut paths = self.copied_paths.borrow_mut();
+        if copied.is_empty() && sections.is_empty() && paths.is_empty() {
             return false;
         }
-        copied.retain(|_, at| at.elapsed() < Duration::from_secs(2));
-        self.copied_sections
-            .borrow_mut()
-            .retain(|_, at| at.elapsed() < Duration::from_secs(2));
+        let cutoff = Duration::from_secs(2);
+        copied.retain(|_, at| at.elapsed() < cutoff);
+        sections.retain(|_, at| at.elapsed() < cutoff);
+        paths.retain(|_, at| at.elapsed() < cutoff);
         true
     }
 
@@ -3397,6 +3410,7 @@ impl Transcript {
                 expanded_tools: self.expanded_tools.clone(),
                 copied: self.copied.clone(),
                 copied_sections: self.copied_sections.clone(),
+                copied_paths: self.copied_paths.clone(),
                 expanded_sections: self.expanded_sections.clone(),
                 expanded_blocks: self.expanded_blocks.clone(),
                 thinking_scrolls: self.thinking_scrolls.clone(),

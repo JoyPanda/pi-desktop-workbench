@@ -83,6 +83,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The changed-files card lists every file, and each row opens its own.**
+  Show more used to stop at 12 files with a "Showing first 12 of N" note; it
+  now lists every file the turn changed, with no ceiling — the card is a list
+  of paths, so the Review pane's diff-line cap is what actually bounds a turn.
+  Every row is now a control: clicking it opens Review on that turn at that
+  file (a path the turn's diff no longer carries falls back to the turn), and
+  a copy button reveals on hover at the row's end for the path as shown. The
+  rows are not selectable text, so a press is never ambiguous between copying
+  and navigating.
+
 - **A narrower, calmer conversation.** The reading column is 768px (was 960)
   and the composer, its popups, and the status row share it, so the message
   column and the input box keep the same edges. Agent markdown no longer

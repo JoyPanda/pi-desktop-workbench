@@ -5266,12 +5266,13 @@ impl OrbitApp {
 
     /// Hands the transcript's changed-files cards a way to open the side
     /// pane's Review tab on that run's **Last Turn** git diff (the pane lives
-    /// in the app, the cards don't know that). Cheap to build per frame — an
+    /// in the app, the cards don't know that). `None` opens the turn; `Some`
+    /// lands on that one file (a card row). Cheap to build per frame — an
     /// `Rc` closure over the entity and the latest captured turn.
     pub(super) fn review_opener(&self, cx: &Context<Self>) -> crate::transcript_view::ReviewOpener {
         let pane = self.sidepane.clone();
         let app = cx.entity().downgrade();
-        Rc::new(move |_window, cx| {
+        Rc::new(move |path: Option<String>, _window, cx| {
             // Opening Review replaces the Git page and the subagent dock.
             // Slice the turn from the transcript at click time so a turn that
             // is still streaming shows the tools that have already landed.
@@ -5281,7 +5282,7 @@ impl OrbitApp {
                 app.close_git_for_review(cx);
                 latest = app.turns.latest;
             });
-            pane.update(cx, |pane, cx| pane.show_review_turn(latest, cx));
+            pane.update(cx, |pane, cx| pane.show_review_turn(latest, path, cx));
         })
     }
 

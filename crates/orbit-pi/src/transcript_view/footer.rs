@@ -43,7 +43,7 @@ use crate::theme::weight;
 use crate::transcript::{ChatMessage, Step, ToolCall};
 
 use super::helpers::{glyph, snippet, toggle_index};
-use super::state::{ForkOpener, ReviewOpener};
+use super::state::{COPY_FEEDBACK, CopiedPaths, ForkOpener, ReviewOpener};
 use super::tool_card::activity_action_label;
 
 /// Message-footer action button size; the footer row, its timestamp, and
@@ -896,6 +896,16 @@ pub(crate) fn changed_files_title(count: usize) -> String {
     }
 }
 
+/// How many rows the changed-files card paints: the collapsed preview, or
+/// every file once expanded. Expanding has no ceiling of its own.
+pub(crate) fn changed_files_visible(count: usize, expanded: bool) -> usize {
+    if expanded {
+        count
+    } else {
+        count.min(CHANGED_FILES_PREVIEW_LIMIT)
+    }
+}
+
 /// Show a changed-file path relative to the session workspace when possible.
 pub(crate) fn workspace_relative_path(path: &str, workspace: Option<&Path>) -> String {
     let path = Path::new(path);
@@ -916,7 +926,10 @@ pub(crate) fn workspace_relative_path(path: &str, workspace: Option<&Path>) -> S
 /// End-of-task changed-files summary: a hairlined group on the transcript
 /// canvas (canvas fill — not a raised/shadowed slab), "Changed N files"
 /// with a ±delta underneath, a Review chip, and roomy file rows. Shows 3
-/// rows; expanded shows up to 12 with a clip note.
+/// rows; expanding shows every file, with no count ceiling — the card is a
+/// list of paths, so Review's diff-line cap
+/// (`review::MAX_RENDERED_DIFF_LINES`) is what actually bounds a turn. Each
+/// row opens its own file in Review.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_changed_files(
     files: &[(String, u64, u64)],
@@ -926,19 +939,17 @@ pub(crate) fn render_changed_files(
     workspace: Option<&Path>,
     expanded: bool,
     expanded_files: Rc<RefCell<HashSet<usize>>>,
+    copied_paths: CopiedPaths,
     scroller: MessageScrollerState,
     review_changes: Option<ReviewOpener>,
 ) -> impl IntoElement {
-    const EXPANDED_PREVIEW_LIMIT: usize = 12;
     let additions: u64 = files.iter().map(|(_, added, _)| *added).sum();
     let deletions: u64 = files.iter().map(|(_, _, removed)| *removed).sum();
     let title = changed_files_title(files.len());
     let can_expand = files.len() > CHANGED_FILES_PREVIEW_LIMIT;
-    let visible = if expanded {
-        files.len().min(EXPANDED_PREVIEW_LIMIT)
-    } else {
-        files.len().min(CHANGED_FILES_PREVIEW_LIMIT)
-    };
+    let visible = changed_files_visible(files.len(), expanded);
+    // One lookup for every row's tooltip: an expanded card can carry hundreds.
+    let copy_tip = tr!("transcript.copy_path");
 
     let mut rows = div()
         .w_full()
@@ -947,47 +958,121 @@ pub(crate) fn render_changed_files(
         .flex_col()
         .border_t_1()
         .border_color(conversation::hairline(&theme));
-    for (path, added, removed) in files.iter().take(visible) {
+    for (file_ix, (path, added, removed)) in files.iter().take(visible).enumerate() {
         let label = workspace_relative_path(path, workspace);
-        rows = rows.child(
-            Role::Aside
-                .of(&theme)
-                .apply(
-                    div()
-                        .h(DynamicSpacing::Base32.px(&theme))
-                        .px(DynamicSpacing::Base12.px(&theme))
-                        .flex()
-                        .items_center()
-                        .gap(DynamicSpacing::Base08.px(&theme)),
-                )
-                .child(file_glyph(
-                    path,
-                    theme.mode == ThemeMode::Dark,
-                    nerd,
-                    IconSize::Small.px(&theme),
-                    file_badge(path, theme),
-                ))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .text_color(theme.text_secondary)
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(StatusTone::Success.color(&theme))
-                        .child(format!("+{added}")),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(StatusTone::Danger.color(&theme))
-                        .child(format!("-{removed}")),
-                ),
-        );
+        // Trailing row actions: the copy control is the only way to get the
+        // path out (the rows are not selectable text — a press here is a
+        // navigation), so it reveals on hover next to a static chevron.
+        let row_key = (message_ix as u64) << 32 | file_ix as u64;
+        let copied = copied_paths
+            .borrow()
+            .get(&(message_ix, file_ix))
+            .is_some_and(|at| at.elapsed() < COPY_FEEDBACK);
+        let copy_target = label.clone();
+        let copy_state = copied_paths.clone();
+        let copy = icon_button_frame(
+            div().id(ElementId::NamedInteger("copy-changed-file".into(), row_key)),
+            &theme,
+            ButtonSize::Compact,
+        )
+        .debug_selector(move || format!("copy-changed-file-{message_ix}-{file_ix}"))
+        .tip(copy_tip.clone())
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.overlay_strong))
+        .child(glyph(
+            if copied {
+                "icons/check.svg"
+            } else {
+                "icons/copy.svg"
+            },
+            ButtonSize::Compact.icon_size().px(&theme),
+            if copied {
+                StatusTone::Success.color(&theme)
+            } else {
+                theme.text_muted
+            },
+        ))
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copy_target.clone()));
+            copy_state
+                .borrow_mut()
+                .insert((message_ix, file_ix), Instant::now());
+            // The row's own handler navigates; a copy is not a navigation.
+            cx.stop_propagation();
+            cx.refresh_windows();
+        });
+        let open = review_changes.clone().map(|review| (review, path.clone()));
+        let mut row = Role::Aside
+            .of(&theme)
+            .apply(
+                div()
+                    .id(ElementId::NamedInteger("changed-file-row".into(), row_key))
+                    // The app addresses the row by this selector (tests and
+                    // nothing else).
+                    .debug_selector(move || format!("changed-file-row-{message_ix}-{file_ix}"))
+                    .group("changed-file-row")
+                    .h(DynamicSpacing::Base32.px(&theme))
+                    .px(DynamicSpacing::Base12.px(&theme))
+                    .flex()
+                    .items_center()
+                    .gap(DynamicSpacing::Base08.px(&theme))
+                    .when(open.is_some(), |row| {
+                        row.cursor_pointer()
+                            .hover(|style| style.bg(theme.surface_hover))
+                    }),
+            )
+            .child(file_glyph(
+                path,
+                theme.mode == ThemeMode::Dark,
+                nerd,
+                IconSize::Small.px(&theme),
+                file_badge(path, theme),
+            ))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .truncate()
+                    .text_color(theme.text_secondary)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(StatusTone::Success.color(&theme))
+                    .child(format!("+{added}")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(StatusTone::Danger.color(&theme))
+                    .child(format!("-{removed}")),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(DynamicSpacing::Base04.px(&theme))
+                    // The row's actions reveal on hover, the same idiom as
+                    // Review's own file rows: the copy control then sits next
+                    // to a chevron that always marks the row as a control.
+                    .child(
+                        div()
+                            .opacity(0.)
+                            .group_hover("changed-file-row", |style| style.opacity(1.))
+                            .child(copy),
+                    )
+                    .child(glyph(
+                        "icons/chevron-right.svg",
+                        IconSize::XSmall.px(&theme),
+                        theme.text_muted,
+                    )),
+            );
+        if let Some((review, path)) = open {
+            row = row.on_click(move |_, window, cx| review(Some(path.clone()), window, cx));
+        }
+        rows = rows.child(row);
     }
 
     // Review affordance: opens the changed-files diff in the right side
@@ -1001,6 +1086,7 @@ pub(crate) fn render_changed_files(
             &theme,
             ButtonSize::Medium,
         )
+        .debug_selector(move || format!("review-changes-{message_ix}"))
         .border_1()
         .border_color(theme.border)
         .raised(theme.surface_elevated, &theme)
@@ -1018,7 +1104,7 @@ pub(crate) fn render_changed_files(
             theme.text_muted,
         ))
         .child(tr!("transcript_view.review"))
-        .on_click(move |_, window, cx| review(window, cx))
+        .on_click(move |_, window, cx| review(None, window, cx))
     });
 
     let mut header = div()
@@ -1102,8 +1188,7 @@ pub(crate) fn render_changed_files(
         } else {
             tr!("transcript_view.show_more_files", count = remaining)
         };
-        let clipped = expanded && files.len() > EXPANDED_PREVIEW_LIMIT;
-        let mut toggle = Role::Label
+        let toggle = Role::Label
             .of(&theme)
             .apply(
                 div()
@@ -1123,21 +1208,6 @@ pub(crate) fn render_changed_files(
                     .hover(|style| style.bg(theme.surface_hover).text_color(theme.text_primary)),
             )
             .child(label);
-        if clipped {
-            toggle = toggle.child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .font_weight(weight::base())
-                    .text_color(theme.text_muted)
-                    .child(tr!(
-                        "transcript_view.showing_first_of",
-                        limit = EXPANDED_PREVIEW_LIMIT,
-                        total = files.len()
-                    )),
-            );
-        }
         card = card.child(
             toggle
                 .child(div().flex_1())

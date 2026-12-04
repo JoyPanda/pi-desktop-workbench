@@ -195,7 +195,11 @@ pub struct SidePane {
     expanded_paths: HashSet<String>,
     /// File whose diff is highlighted.
     selected_file: Option<usize>,
-    /// A file to select once the next snapshot loads (Git page → Review).
+    /// A file to select once the next snapshot loads (Git page → Review, and a
+    /// transcript card's file row → Review). Only the synchronous conversation
+    /// load (`LastTurn` / `AllChanges`) consumes it; the async git load can
+    /// return early on an error or a superseded generation, and the pick would
+    /// then steer that git page's next unrelated reload.
     pending_select: Option<String>,
     /// Cached visible tree rows (kept in step with `tree_list`).
     tree_rows: Vec<review::TreeRow>,
@@ -1002,7 +1006,19 @@ impl SidePane {
     /// Open Review on **Last Turn** — the `edit` / `write` calls from that
     /// conversation turn, not a Git checkpoint. A missing turn stays on Last
     /// Turn so a non-repo workspace does not fall through to Uncommitted.
-    pub fn show_review_turn(&mut self, turn: Option<usize>, cx: &mut Context<Self>) {
+    /// `path` lands the pane on one file of that turn (a changed-files card
+    /// row). A path the turn's diff does not carry (renamed since) degrades to
+    /// the file the pane was already showing, or the turn's first file when
+    /// nothing was selected — the row asked to see a change, so showing the turn
+    /// still answers it. A file whose lines the `MAX_RENDERED_DIFF_LINES` cap
+    /// dropped still selects and still lands its row in the tree, but has no
+    /// body to scroll to.
+    pub fn show_review_turn(
+        &mut self,
+        turn: Option<usize>,
+        path: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.reveal();
         match turn.filter(|turn| *turn > 0) {
             Some(turn_count) => {
@@ -1019,6 +1035,9 @@ impl SidePane {
                 }
             }
         }
+        // Set after `clear_diff` (it drops the rendered diff, not the pending
+        // pick) so the load below selects this file.
+        self.pending_select = path;
         self.review_stale = true;
         self.load_review(cx);
         cx.notify();
@@ -2865,6 +2884,47 @@ mod tests {
         });
     }
 
+    /// A card row asks the pane for one file of its turn: the path is parked
+    /// in `pending_select` and the snapshot that lands next consumes it, so the
+    /// pane opens on that row instead of the first file. A path the snapshot
+    /// does not carry (renamed since, or clipped) must not strand the pick.
+    #[gpui::test]
+    fn a_pending_file_selection_lands_on_that_file(cx: &mut gpui::TestAppContext) {
+        let pane = pane(cx);
+        let patch = format!(
+            "{}\n\
+             diff --git a/src/other.rs b/src/other.rs\n\
+             index 3333333..4444444 100644\n\
+             --- a/src/other.rs\n\
+             +++ b/src/other.rs\n\
+             @@ -1,3 +1,3 @@\n\
+             -old();\n\
+             +new();\n",
+            gap_patch()
+        );
+        cx.update(|cx| {
+            pane.update(cx, |pane, _cx| {
+                let snapshot = crate::review::parse_collected(
+                    Source::LastTurn { turn_count: 1 },
+                    "1\t1\tsrc/lib.rs\n1\t1\tsrc/other.rs\n",
+                    &patch,
+                    true,
+                );
+                pane.pending_select = Some("src/other.rs".to_string());
+                pane.apply_snapshot(snapshot.clone());
+                assert_eq!(pane.selected_file, Some(1));
+                assert_eq!(pane.pending_select, None, "the pick is consumed");
+
+                // A path the snapshot does not carry falls back the way an
+                // un-picked load would: it keeps the file it was showing.
+                pane.pending_select = Some("src/gone.rs".to_string());
+                pane.apply_snapshot(snapshot);
+                assert_eq!(pane.selected_file, Some(1), "keeps the file it showed");
+                assert_eq!(pane.pending_select, None, "no pick is left behind");
+            });
+        });
+    }
+
     #[gpui::test]
     fn review_keyboard_navigation_moves_between_files(cx: &mut gpui::TestAppContext) {
         let pane = pane(cx);
@@ -3190,7 +3250,7 @@ mod tests {
         let pane = pane(cx);
         cx.update(|cx| {
             pane.update(cx, |pane, cx| {
-                pane.show_review_turn(Some(1), cx);
+                pane.show_review_turn(Some(1), None, cx);
                 pane.set_turn_context(Some("other-session".into()), None, cx);
                 assert!(
                     matches!(pane.source, Source::LastTurn { turn_count: 0 }),
@@ -3206,7 +3266,7 @@ mod tests {
         let pane = pane(cx);
         cx.update(|cx| {
             pane.update(cx, |pane, cx| {
-                pane.show_review_turn(None, cx);
+                pane.show_review_turn(None, None, cx);
                 pane.set_turn_context(Some("session".into()), Some(1), cx);
                 assert!(matches!(pane.source, Source::LastTurn { turn_count: 1 }));
             });
@@ -3219,7 +3279,7 @@ mod tests {
         cx.update(|cx| {
             pane.update(cx, |pane, cx| {
                 pane.set_turn_context(Some("session".into()), Some(3), cx);
-                pane.show_review_turn(Some(1), cx);
+                pane.show_review_turn(Some(1), None, cx);
                 pane.set_turn_context(Some("session".into()), Some(4), cx);
                 assert!(matches!(pane.source, Source::LastTurn { turn_count: 1 }));
             });
@@ -3231,7 +3291,7 @@ mod tests {
         let pane = pane(cx);
         cx.update(|cx| {
             pane.update(cx, |pane, cx| {
-                pane.show_review_turn(None, cx);
+                pane.show_review_turn(None, None, cx);
                 assert!(matches!(pane.source, Source::LastTurn { turn_count: 0 }));
                 assert!(pane
                     .review
@@ -3266,7 +3326,7 @@ mod tests {
                 );
                 pane.review_error = Some("not a repository".into());
                 let generation = pane.load_generation;
-                pane.show_review_turn(Some(1), cx);
+                pane.show_review_turn(Some(1), None, cx);
                 let snapshot = pane.review.as_ref().expect("last turn snapshot");
                 assert_eq!(snapshot.files.len(), 1);
                 assert_eq!(snapshot.files[0].path, "src/lib.rs");
@@ -3287,7 +3347,7 @@ mod tests {
         let pane = pane(cx);
         cx.update(|cx| {
             pane.update(cx, |pane, cx| {
-                pane.show_review_turn(Some(1), cx);
+                pane.show_review_turn(Some(1), None, cx);
                 assert!(pane
                     .review
                     .as_ref()

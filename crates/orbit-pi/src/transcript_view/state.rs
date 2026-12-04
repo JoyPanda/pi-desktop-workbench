@@ -26,8 +26,9 @@ use super::thinking::WheelGesture;
 
 /// Opens the changed-files Review in the side pane (see `sidepane.rs`) —
 /// handed down from the app so the transcript's Review buttons can point
-/// at it without knowing the pane exists.
-pub(crate) type ReviewOpener = Rc<dyn Fn(&mut Window, &mut App)>;
+/// at it without knowing the pane exists. `Some(path)` lands the pane on that
+/// one file; the card's own Review chip passes `None` for the whole turn.
+pub(crate) type ReviewOpener = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
 
 /// Opens one attachment image in the app's full-window lightbox. Handed down
 /// from the app so an image tile can open a surface it doesn't own.
@@ -48,6 +49,8 @@ pub(crate) const COPY_FEEDBACK: Duration = Duration::from_secs(2);
 pub(crate) type ExpandedActivities = Rc<RefCell<HashMap<(usize, usize), bool>>>;
 pub(crate) type ExpandedTools = Rc<RefCell<HashSet<(usize, usize)>>>;
 pub(crate) type CopiedSections = Rc<RefCell<HashMap<(usize, usize, u8), Instant>>>;
+/// Per changed-file row copy feedback, keyed `(message_ix, file_ix)`.
+pub(crate) type CopiedPaths = Rc<RefCell<HashMap<(usize, usize), Instant>>>;
 /// Tool detail sections expanded past their collapsed preview, keyed
 /// `(message_ix, flat_tool_ix, section)`.
 pub(crate) type ExpandedSections = Rc<RefCell<HashSet<(usize, usize, u8)>>>;
@@ -116,6 +119,8 @@ pub(crate) struct TranscriptView {
     pub copied: Rc<RefCell<HashMap<usize, Instant>>>,
     /// Per detail-section copy feedback, keyed `(message_ix, tool_ix, section)`.
     pub copied_sections: CopiedSections,
+    /// Per changed-file row copy feedback, keyed `(message_ix, file_ix)`.
+    pub copied_paths: CopiedPaths,
     /// Tool output sections expanded past their collapsed preview.
     pub expanded_sections: ExpandedSections,
     /// Code blocks expanded past their collapsed preview.

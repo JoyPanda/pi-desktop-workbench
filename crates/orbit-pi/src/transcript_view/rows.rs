@@ -111,6 +111,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
     let expanded_tools = view.expanded_tools.clone();
     let copied = view.copied.clone();
     let copied_sections = view.copied_sections.clone();
+    let copied_paths = view.copied_paths.clone();
     let expanded_sections = view.expanded_sections.clone();
     let expanded_blocks = view.expanded_blocks.clone();
     let thinking_scrolls = view.thinking_scrolls.clone();
@@ -273,6 +274,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
                 workspace.as_deref(),
                 expanded_files.borrow().contains(&ix),
                 expanded_files.clone(),
+                copied_paths.clone(),
                 scroller.clone(),
                 review_changes.clone(),
             );
