@@ -1,0 +1,60 @@
+# Transcript scroll performance
+
+The first optimization replaces full Markdown-cache resets with LRU eviction.
+Each UI thread retains at most 64 bodies and 8 MiB of estimated owned data
+(source strings, parsed containers and their string capacities). Allocator
+metadata and Rc overhead are excluded. Elements may retain evicted bodies until
+their frame ends, so this is not a process-memory cap. Bodies larger than the
+budget are parsed normally but not retained. Text and load generation must both
+match for a hit; same-length edits cannot reuse stale parses.
+
+## Collecting timings
+
+Quit the existing app, then launch a build containing this change from a terminal.
+For the installed macOS release bundle:
+
+```sh
+ORBIT_SCROLL_TIMING=1 '/Applications/Orbit Pi.app/Contents/MacOS/orbit-pi' 2> /tmp/orbit-scroll.log
+```
+
+For a Windows executable, set `$env:ORBIT_SCROLL_TIMING = '1'` in PowerShell
+before launching it. The flag is read once, defaults off, and requires a restart
+to change. Normal launches bypass the timing wrapper.
+
+Use the same saved conversation, window width, font and zoom on both platforms.
+After generation stops, scroll upward through history, revisit the same region,
+then enter a long reply containing code or tables. Keep these captures separate.
+Move enough to collect at least 120 list paints for an ordinary sample batch.
+The logger emits `[orbit:scroll]` after 120 samples, or immediately when a sample
+takes at least 50 ms. A short final batch without a slow sample is not emitted.
+Samples include all transcript list paints, not only wheel-triggered frames;
+multiple windows on the same UI thread share the batch.
+
+- `cpu_ms_p50`, `cpu_ms_p95`, `cpu_ms_max`, `over_50ms`: list prepaint plus
+  paint-preparation duration. These exclude other UI, input queue latency,
+  GPU execution, presentation and log output itself.
+- `prepaint_ms_sum`: list layout/prepaint, including platform text shaping
+  on cache misses, overdraw measurement and row construction.
+- `paint_ms_sum`: list CPU paint preparation, including uncached glyph work.
+- `build_ms_sum`: row element construction, nested inside prepaint.
+- `parse_ms_sum`: Markdown parsing and cache insertion on misses, nested
+  inside row construction. Do not add these nested timings to prepaint.
+- `rows`, `cache_hits`, `cache_misses`, `parsed_bytes`: work within measured
+  list prepaint calls. No text, paths or session identifiers are logged.
+
+At 60 Hz the entire application has 16.7 ms per frame; at 120 Hz it has 8.3 ms.
+The list is only part of that budget. Logging can perturb later frames; compare
+the visible behavior once more with diagnostics disabled. For a macOS stall
+without a CPU timing spike, use Instruments to inspect main-thread scheduling,
+CoreText, GPU execution and presentation instead of inferring from these numbers.
+
+## Limits and next steps
+
+GPUI's default test platform uses `NoopTextSystem`. Its timings are not a
+Windows or macOS rendering benchmark. Cache tests verify eviction and content
+correctness, not real-device smoothness.
+
+This change does not retain GPUI text layouts across distant frames and does
+not split messages into virtualized blocks. First-entry spikes on very long
+messages may remain. Use device measurements to decide those follow-up changes;
+also check selection, copying, find navigation, folding and tail following.

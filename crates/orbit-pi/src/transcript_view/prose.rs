@@ -298,11 +298,10 @@ impl AlertKind {
 }
 
 thread_local! {
-    /// Memoized markdown block parses. The key is the load generation plus a
-    /// hash of the full text, so same-length edits and a reloaded session do
-    /// not reuse another body. A hit still pays the hash; it skips the parse.
-    static BLOCK_PARSE_CACHE: RefCell<HashMap<u64, Rc<Vec<MdBlock>>>> =
-        RefCell::new(HashMap::new());
+    /// Memoized markdown bodies, checked by exact text and load generation.
+    /// Hits update recency; capacity pressure evicts only the oldest bodies.
+    static BLOCK_PARSE_CACHE: RefCell<super::parse_cache::ParseCache> =
+        RefCell::new(super::parse_cache::ParseCache::default());
 }
 
 /// Added to the unclosed tail's salt. Step salts are multiples of 4096, and
@@ -311,25 +310,16 @@ thread_local! {
 pub(crate) const VEIL_SALT: u64 = 1;
 
 /// Parse markdown into blocks, memoized by content and load generation. The
-/// cache is small and cleared when full — a stale-entry miss costs one
-/// reparse, never a wrong render.
+/// cache evicts least-recently-used bodies under entry and retained-byte limits.
 pub(crate) fn parse_blocks_cached(text: &str, generation: u64) -> Rc<Vec<MdBlock>> {
-    let key = {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&generation, &mut hasher);
-        std::hash::Hash::hash(text, &mut hasher);
-        std::hash::Hasher::finish(&hasher)
-    };
     BLOCK_PARSE_CACHE.with(|cache| {
-        if let Some(hit) = cache.borrow().get(&key) {
-            return hit.clone();
+        if let Some(hit) = cache.borrow_mut().get(text, generation) {
+            super::perf::cache_hit();
+            return hit;
         }
+        let _parse = super::perf::Span::parse(text.len());
         let blocks = Rc::new(parse_blocks(text));
-        let mut cache = cache.borrow_mut();
-        if cache.len() >= 64 {
-            cache.clear();
-        }
-        cache.insert(key, blocks.clone());
+        cache.borrow_mut().insert(text, generation, blocks.clone());
         blocks
     })
 }

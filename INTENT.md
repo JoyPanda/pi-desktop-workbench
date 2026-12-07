@@ -598,6 +598,14 @@ The navigation rail's user-turn index is likewise cached in `Transcript` and
 rebuilt only when the message list changes, and debug builds log one local
 `[orbit:perf]` line per settle (window, cache, prompt, output, duration, rate).
 
+Transcript Markdown parses use a 64-entry LRU with an 8 MiB estimated retained
+data budget; oversized bodies bypass retention without evicting hot bodies.
+`ORBIT_SCROLL_TIMING=1` enables release-capable list CPU diagnostics (layout /
+prepaint, paint preparation, row construction and parse-cache activity). These
+measure the real platform text path but exclude GPU execution and presentation;
+see `docs/transcript-scroll-performance.md`. Cross-frame text layout retention
+and block-level virtualization remain follow-up work.
+
 The sidebar row keeps the title, the optional first-message summary, the
 age/status slot, and pin/archive indicators. Grouped mode still names the
 workspace once in the project header. Workspace, branch, divergence, path, and

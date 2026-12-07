@@ -209,6 +209,7 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
         .rposition(|message| message.is_assistant());
     let fold_start = open_turn_start.or(last_user);
     let list_el = list(view.scroller.list_state(), move |ix, _window, cx| {
+        let _row = super::perf::Span::row();
         let live = streaming.get() == Some(ix);
         // The card can appear while a turn is still streaming. Its Copy
         // footer belongs to a settled answer, so a live turn keeps the
@@ -411,7 +412,9 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
     // Same height chain as the sessions sidebar: this panel is a `flex_1` +
     // `min_h_0` child of a column, so `h_full` on the list is a definite
     // height. Jump-to-latest and the bottom fade live on the scroller wrap.
-    let scroller = message_scroller::render_scroller(view.scroller.clone(), theme, list_el);
+    let scroller = message_scroller::render_scroller(
+        view.scroller.clone(), theme, super::perf::measure_list(list_el),
+    );
     // Selection handlers ride a transparent canvas over the panel: its paint
     // callback registers global mouse listeners, so a drag that leaves the
     // panel keeps extending (clamped to the nearest text block) instead of

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Transcript scroll diagnostics.** `ORBIT_SCROLL_TIMING=1` enables opt-in
+  list CPU timings and Markdown-cache counters in release builds. Logs contain
+  no conversation text. These timings exclude GPU execution and presentation;
+  see [the measurement guide](docs/transcript-scroll-performance.md).
+
 - **UI font style.** Settings → Appearance → Type & density gains a
   **UI font style** control: Regular, Thin, Light, or Bold. It sets the weight
   interface text inherits, so the sidebar, settings, conversation prose, tool
@@ -224,6 +229,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a 2 s watcher throttle. If the cap is ever hit, the `@` menu says so.
 
 ### Fixed
+
+- **History scrolling keeps recently parsed Markdown.** The parse cache now
+  evicts the least recently used bodies under a 64-entry / 8 MiB estimated-data
+  budget instead of clearing everything when full. Oversized bodies bypass
+  retention without displacing useful cached content. This reduces avoidable
+  reparsing; macOS scroll smoothness still requires on-device validation.
 
 - **The run footer's usage metric reads at the timestamp's size.** `↑in ↓out ·
   cached · tok/s` set no type step, so it inherited gpui's window default (a

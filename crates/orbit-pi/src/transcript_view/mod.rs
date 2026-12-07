@@ -24,6 +24,8 @@ mod selection;
 mod helpers;
 mod thinking;
 mod prose;
+mod parse_cache;
+mod perf;
 mod code;
 mod tool_card;
 mod rows;
