@@ -87,6 +87,11 @@ impl OrbitApp {
             self.execution.fail();
             self.busy = false;
             self.transcript.abandon_reply();
+            // pi rejected the prompt, so no run owns this turn any more: close
+            // the clock too, or the row stays half-folded ("still being
+            // written") until the next prompt rewrites it.
+            self.turns.finish();
+            self.transcript.set_open_turn_start(None);
             // A post-X follow-up held for this turn must not flush onto an
             // idle pi after the prompt is rejected.
             self.settle_local_queue(cx);
@@ -1565,6 +1570,12 @@ impl OrbitApp {
     /// Reconnect button (issue #76).
     pub(super) fn on_process_exited(&mut self, interrupted: bool, cx: &mut Context<Self>) {
         if interrupted {
+            // The run died with its turn clock open. Nothing owns that turn
+            // now, and a clock left open would keep its last row "still being
+            // written" — half folded, with a frozen Worked line — until the
+            // next prompt. Close it so the row settles where it stopped.
+            self.turns.finish();
+            self.transcript.set_open_turn_start(None);
             self.set_error(self.process_exited_banner());
             return;
         }

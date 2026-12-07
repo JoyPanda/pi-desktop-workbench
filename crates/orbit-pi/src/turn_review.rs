@@ -111,8 +111,8 @@ impl TurnClock {
     }
 
     /// Message index of the user row that opened the turn still in progress.
-    /// `None` once the turn has finished, so a reloaded clock (not open)
-    /// treats every user row as a fold boundary.
+    /// `None` once the turn has finished, which is also how a reloaded session
+    /// reads: every assistant row is settled and folds its work.
     pub(crate) fn open_start(&self) -> Option<usize> {
         if !self.open {
             return None;

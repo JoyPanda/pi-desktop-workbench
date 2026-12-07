@@ -139,12 +139,6 @@ impl ChatMessage {
         self.steps.iter().flat_map(|step| step.tools.iter())
     }
 
-    pub fn has_hidden_work(&self) -> bool {
-        self.steps
-            .iter()
-            .any(|step| !step.thinking.is_empty() || !step.tools.is_empty())
-    }
-
     /// Turn-level usage: the sum of every step's provider-reported usage.
     /// `None` when no step carries usage (user turns, or providers that omit
     /// it), so the footer can hide the metric rather than invent zeros.
@@ -1315,9 +1309,13 @@ impl Transcript {
 
     /// Remember which user row opened the turn still in progress.
     ///
-    /// `None` when the clock is closed. Rows that a steer had been keeping
-    /// visible fold once the turn finishes, so those rows are remeasured.
-    /// Inserting the steer itself does not change that classification.
+    /// `None` when the clock is closed. Rows the clock had been keeping
+    /// visible fold when it closes or when another row takes over as the
+    /// turn's last, so those rows are remeasured. A steer's own user row does
+    /// not move the clock; the assistant row it precedes folds only once a
+    /// new assistant row replaces it (see `remeasure_row` at the append
+    /// sites), and the clock-closed case is handled by
+    /// `remeasure_rows_behind_last_user`.
     pub(crate) fn set_open_turn_start(&mut self, start: Option<usize>) {
         let previous = self.open_turn_start.replace(start);
         if previous == start {
@@ -1326,7 +1324,9 @@ impl Transcript {
         self.remeasure_open_turn_flip(previous, start);
     }
 
-    /// Assistant rows whose "inside the open turn" status flipped.
+    /// Assistant rows whose `settled` status flipped — the turn they belong
+    /// to started or ended. Every such row is remeasured, because folding is
+    /// what changes its height.
     fn remeasure_open_turn_flip(&self, previous: Option<usize>, next: Option<usize>) {
         let messages = self.messages.borrow();
         let rows = messages
@@ -1334,10 +1334,6 @@ impl Transcript {
             .enumerate()
             .filter(|(ix, message)| {
                 if !message.is_assistant() {
-                    return false;
-                }
-                let later_user = messages[*ix + 1..].iter().any(|message| message.user);
-                if !later_user {
                     return false;
                 }
                 let was_inside = previous.is_some_and(|start| *ix >= start);
@@ -1350,23 +1346,32 @@ impl Transcript {
         self.remeasure_rows(&rows);
     }
 
-    /// Assistant rows that gained their first later user message and are not
-    /// inside the turn still in progress. Already-folded rows are left alone.
-    fn remeasure_newly_earlier(&self, user_ix: usize) {
-        let start = self.open_turn_start.get();
+    /// A user row landed while the turn clock is closed (a resumed run that
+    /// appended its prompt without opening one). `last_user` is what the
+    /// renderer falls back on then, so every assistant row behind the new
+    /// prompt now counts as finished and folds — those rows need their height
+    /// re-measured even when they are off screen.
+    fn remeasure_rows_behind_last_user(&self, previous_last_user: Option<usize>) {
+        if self.open_turn_start.get().is_some() {
+            return;
+        }
+        // The renderer only falls back to `last_user` while a run is in
+        // flight; with nothing running, the closed clock already settles
+        // every row and this prompt changes no fold.
+        let run_in_flight = self.awaiting_reply.get()
+            || self.streaming.get().is_some()
+            || self.turn_started.get().is_some();
+        if !run_in_flight {
+            return;
+        }
         let messages = self.messages.borrow();
-        let rows = (0..user_ix)
-            .filter(|&ix| {
-                let Some(message) = messages.get(ix) else {
-                    return false;
-                };
-                if !message.is_assistant() || start.is_some_and(|start| ix >= start) {
-                    return false;
-                }
-                !messages[ix + 1..user_ix]
-                    .iter()
-                    .any(|message| message.user)
+        let rows = messages
+            .iter()
+            .enumerate()
+            .filter(|(ix, message)| {
+                message.is_assistant() && previous_last_user.is_none_or(|user| *ix > user)
             })
+            .map(|(ix, _)| ix)
             .collect::<Vec<_>>();
         drop(messages);
         self.remeasure_rows(&rows);
@@ -1834,6 +1839,11 @@ impl Transcript {
             // still on its way.
             self.retire_pending_row();
         }
+        let previous_last_user = self
+            .messages
+            .borrow()
+            .iter()
+            .rposition(|seen: &ChatMessage| seen.user);
         let mut messages = self.messages.borrow_mut();
         if message.user {
             // pi restates a loaded skill as its own user message (the body
@@ -1848,13 +1858,12 @@ impl Transcript {
                 != Some(true)
             {
                 messages.push(message);
-                let user_ix = messages.len() - 1;
                 self.streaming.set(None);
                 self.stream_started.set(None);
                 self.reset_generation();
                 drop(messages);
                 self.insert_row();
-                self.remeasure_newly_earlier(user_ix);
+                self.remeasure_rows_behind_last_user(previous_last_user);
                 return true;
             }
             return false;
@@ -1894,6 +1903,7 @@ impl Transcript {
             self.remeasure_row(ix);
             return true;
         }
+        let previous_last = messages.iter().rposition(ChatMessage::is_assistant);
         messages.push(message);
         let ix = messages.len() - 1;
         self.streaming.set(Some(ix));
@@ -1901,6 +1911,23 @@ impl Transcript {
         self.mark_stream_start();
         drop(messages);
         self.insert_row();
+        // A steer leaves the previous row behind: inside the open turn, only
+        // the last assistant row is still being written, so the row this one
+        // replaces folds now. That row sits above the viewport as often as
+        // not, where layout never re-measures it on its own — the list would
+        // keep the taller, unfolded height and jump when the reader scrolls
+        // back. Outside an open turn nothing folds, so nothing is re-measured.
+        if let Some(previous) = previous_last {
+            // `previous` is the last assistant row before this one was
+            // pushed, so it is always below `ix`.
+            let folded_now = self
+                .open_turn_start
+                .get()
+                .is_some_and(|start| previous >= start);
+            if folded_now {
+                self.remeasure_row(previous);
+            }
+        }
         true
     }
 
@@ -2210,10 +2237,8 @@ impl Transcript {
                 return false;
             }
             messages.push(final_message);
-            let user_ix = messages.len() - 1;
             drop(messages);
             self.insert_row();
-            self.remeasure_newly_earlier(user_ix);
             return true;
         }
         if let Some(ix) = self.streaming.get() {
@@ -2322,9 +2347,23 @@ impl Transcript {
         if final_message.finished_at.is_none() {
             final_message.finished_at = Some(now_millis());
         }
+        let previous_last = messages.iter().rposition(ChatMessage::is_assistant);
         messages.push(final_message);
         drop(messages);
         self.insert_row();
+        // Same as a streamed message start: inside the open turn the row this
+        // one replaces folds, and needs its height re-measured off screen.
+        if let Some(previous) = previous_last {
+            // `previous` is the last assistant row before this one was
+            // pushed, so it is always below `ix`.
+            let folded_now = self
+                .open_turn_start
+                .get()
+                .is_some_and(|start| previous >= start);
+            if folded_now {
+                self.remeasure_row(previous);
+            }
+        }
         true
     }
 
@@ -3197,6 +3236,7 @@ impl Transcript {
         if last_turn_message(&messages).map(|m| m.user && m.text() == trimmed) == Some(true) {
             return false;
         }
+        let previous_last_user = messages.iter().rposition(|seen| seen.user);
         messages.push(ChatMessage {
             user: true,
             summary: None,
@@ -3211,10 +3251,9 @@ impl Transcript {
             aborted: false,
             entry_ids: Vec::new(),
         });
-        let user_ix = messages.len() - 1;
         drop(messages);
         self.insert_row();
-        self.remeasure_newly_earlier(user_ix);
+        self.remeasure_rows_behind_last_user(previous_last_user);
         true
     }
 
@@ -4714,7 +4753,7 @@ mod tests {
         let messages = t.messages.borrow();
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[2].text(), "second");
-        assert!(!messages[2].has_hidden_work());
+        assert!(messages[2].tools().next().is_none());
     }
 
     #[test]
@@ -4815,7 +4854,7 @@ mod tests {
                 .and_then(|v: &serde_json::Value| v.as_str()),
             Some("contents")
         );
-        assert!(messages[1].has_hidden_work());
+        assert!(messages[1].tools().next().is_some());
     }
 
     /// A transcript painted from a session file on disk (the cold-session
@@ -4922,15 +4961,6 @@ mod tests {
                 .and_then(|v: &serde_json::Value| v.as_str()),
             Some("file-a\nfile-b")
         );
-    }
-
-    #[test]
-    fn hidden_work_is_thinking_or_tools() {
-        let empty = ChatMessage::empty_assistant();
-        assert!(!empty.has_hidden_work());
-        let mut thinking = ChatMessage::empty_assistant();
-        thinking.steps[0].thinking = "hmm".into();
-        assert!(thinking.has_hidden_work());
     }
 
     #[test]
@@ -5091,6 +5121,75 @@ mod tests {
         assert!(!transcript.commit_pending_stream_row());
     }
 
+    /// Closing the turn clock is what folds a settled row, so it must also
+    /// remeasure it — including when nothing is appended afterwards.
+    #[test]
+    fn closing_the_turn_clock_remeasures_the_row_it_folds() {
+        let mut t = Transcript::new();
+        t.park_presentation();
+        t.set_open_turn_start(Some(0));
+        t.apply_event(&Event::MessageStart {
+            value: json!({"role": "user", "content": "go"}),
+        });
+        t.apply_event(&Event::MessageStart {
+            value: json!({"role": "assistant", "content": ""}),
+        });
+        t.apply_event(&Event::MessageEnd {
+            value: json!({
+                "role": "assistant",
+                "content": [
+                    {"type": "toolCall", "id": "c1", "name": "bash",
+                     "arguments": {"command": "echo hi"}}
+                ]
+            }),
+        });
+        // Drop what the settle already queued; the flip must queue it again.
+        t.flush_dirty_rows();
+        assert!(t.dirty_rows().is_empty());
+        t.set_open_turn_start(None);
+        assert!(
+            t.dirty_rows().contains(&1),
+            "the assistant row folds when the turn ends, got {:?}",
+            t.dirty_rows()
+        );
+    }
+
+    /// A resumed run appends its prompt without opening a turn clock, so the
+    /// renderer falls back to `last_user` to tell finished rows from the row
+    /// being written. A prompt appended under that fallback folds the rows it
+    /// leaves behind, so it has to re-measure them.
+    #[test]
+    fn a_prompt_under_a_closed_clock_remeasures_the_row_it_folds() {
+        let mut t = Transcript::new();
+        t.park_presentation();
+        t.apply_event(&Event::MessageStart {
+            value: json!({"role": "user", "content": "go"}),
+        });
+        t.apply_event(&Event::MessageStart {
+            value: json!({"role": "assistant", "content": ""}),
+        });
+        t.apply_event(&Event::MessageEnd {
+            value: json!({
+                "role": "assistant",
+                "content": [
+                    {"type": "toolCall", "id": "c1", "name": "bash",
+                     "arguments": {"command": "echo hi"}}
+                ]
+            }),
+        });
+        // The run is going, but no clock was ever opened for it.
+        t.expect_reply();
+        assert!(t.open_turn_start.get().is_none());
+        t.flush_dirty_rows();
+        assert!(t.dirty_rows().is_empty());
+        assert!(t.append_user_message("steer", Vec::new()));
+        assert!(
+            t.dirty_rows().contains(&1),
+            "the assistant row now sits behind the prompt, so it folds, got {:?}",
+            t.dirty_rows()
+        );
+    }
+
     #[test]
     fn parked_transcript_keeps_review_files_and_flushes_every_dirty_row() {
         let edit_args = json!({
@@ -5135,12 +5234,12 @@ mod tests {
         });
         let dirty = t.dirty_rows();
         assert!(
-            dirty.contains(&1),
-            "the row that became earlier is dirty, got {dirty:?}"
+            !dirty.contains(&1),
+            "folding is decided by the turn ending, not by the next prompt, got {dirty:?}"
         );
         assert!(
-            dirty.len() > 1,
-            "the streaming row is dirty too, got {dirty:?}"
+            dirty.contains(&3),
+            "the streaming row is dirty, got {dirty:?}"
         );
         t.present();
         assert!(t.is_presented());

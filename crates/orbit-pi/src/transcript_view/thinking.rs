@@ -4,6 +4,9 @@
 
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
 use gpui::{
+    Animation,
+    AnimationExt,
+    AnyElement,
     App,
     DispatchPhase,
     ElementId,
@@ -20,6 +23,7 @@ use gpui::{
 };
 use crate::app::BUTTON_GROUP;
 use crate::message_scroller::MessageScrollerState;
+use crate::shimmer::ShimmerText;
 use crate::theme::{self, Theme};
 use crate::theme::tokens::{
     DynamicSpacing,
@@ -28,6 +32,7 @@ use crate::theme::tokens::{
 };
 use crate::theme::weight;
 use crate::transcript::Step;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::code::{code_run, mono_font};
 use super::footer::{format_duration, format_working_elapsed};
@@ -137,6 +142,50 @@ pub(crate) fn thinking_is_at_bottom(offset_y: Pixels, max: Pixels) -> bool {
     max <= px(1.) || (offset_y + max).abs() < px(1.)
 }
 
+/// The live one-line label: `Thinking for 12s · newest line`, dropping either
+/// tail when it is missing. Built as one string so one shimmer sweeps it.
+pub(crate) fn live_thought_label(
+    label: &str,
+    timing: Option<&str>,
+    preview: Option<&str>,
+) -> String {
+    let mut text = label.to_string();
+    if let Some(timing) = timing {
+        text.push(' ');
+        text.push_str(timing);
+    }
+    if let Some(preview) = preview {
+        text.push_str(" · ");
+        text.push_str(preview);
+    }
+    text
+}
+
+/// Longest preview kept for the one-line live header. The row ellipsizes
+/// further to the column width; this only bounds the copy.
+const THINKING_PREVIEW_CHARS: usize = 200;
+
+/// The newest line of reasoning for the live one-line header: the last
+/// non-empty line with markdown markers (`#`, `**`, backticks, list bullets,
+/// stray rule characters) stripped. `None` until the model has written a line
+/// with real text — a fence or a marker-only line is not a preview.
+/// Scans from the end, so a 40k-character thought costs one line, not all.
+pub(crate) fn thinking_preview(thinking: &str) -> Option<String> {
+    thinking.lines().rev().find_map(|line| {
+        let line = line.trim().trim_start_matches('#').trim_start();
+        let line = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .unwrap_or(line);
+        let line = line.replace("**", "").replace('`', "");
+        // A rule (`---`, `***`) or a bare bullet survives the prefixes above
+        // as stray ink; a fence line leaves the language tag behind.
+        let line = line.trim_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '-' | '#'));
+        (!line.is_empty())
+            .then(|| line.graphemes(true).take(THINKING_PREVIEW_CHARS).collect())
+    })
+}
+
 /// The reasoning card ("Thinking" live, "Thought" settled). The header
 /// collapses and expands the reasoning; tall reasoning scrolls inside a
 /// height-capped card so a long chain of thought never pushes the answer
@@ -160,8 +209,10 @@ pub(crate) fn render_thinking_body(
     } else {
         tr!("transcript.thought")
     };
-    // The label stays the bold accent anchor; the timing is secondary —
-    // normal weight and muted, like the other metric text in the row.
+    // The expanded header's label is the bold accent anchor; the timing is
+    // secondary — normal weight and muted, like the other metric text in the
+    // row. Collapsed and live rows render the label muted instead (see the
+    // header below).
     let timing = duration.map(|duration| {
         let elapsed = if live {
             format_working_elapsed(duration)
@@ -199,83 +250,153 @@ pub(crate) fn render_thinking_body(
         ThinkingScroll::Idle | ThinkingScroll::Detached => {}
     }
     let id = (key.0 as u64) << 16 | key.1 as u64;
+    // Collapsed is a flat one-line row (Cursor / Codex style): no border or
+    // fill, muted ink, and the chevron only appears on hover. Opening it
+    // brings back the card around the reasoning body.
+    let live_row = collapsed && live;
+    let preview = if live_row {
+        thinking_preview(thinking)
+    } else {
+        None
+    };
     let mut card = div()
         .debug_selector(move || format!("thought-card-{}-{}", key.0, key.1))
-        .rounded(conversation::card_radius(&theme))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.overlay)
+        // The live row spans the column. The shimmer paints at `width: 100%`
+        // of its wrapper and measures no content of its own, so a
+        // fit-content card would resolve that percentage against nothing and
+        // collapse the preview to the chevron's width.
+        .when(live_row, |card| card.w_full().min_w_0())
+        // Horizontal padding is shared by the open card and the flat row, so
+        // the label does not jump when the reader opens one.
         .px(DynamicSpacing::Base12.px(&theme))
-        .py(DynamicSpacing::Base08.px(&theme))
+        .when(!collapsed, |card| {
+            card.rounded(conversation::card_radius(&theme))
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.overlay)
+                .py(DynamicSpacing::Base08.px(&theme))
+        })
+        .when(collapsed, |card| card.py(DynamicSpacing::Base04.px(&theme)))
         .flex()
         .flex_col()
         .items_start()
-        .gap(DynamicSpacing::Base06.px(&theme))
-        .child(
-            div()
-                .id(ElementId::NamedInteger("thought-toggle".into(), id))
-                .group(BUTTON_GROUP)
-                // Hug the label and chevron. A full-width header would park
-                // the chevron on the card's trailing edge once the body opens.
-                .max_w_full()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap(DynamicSpacing::Base08.px(&theme))
-                .cursor_pointer()
-                .hover(|style| style.text_color(theme.text_primary))
+        .gap(DynamicSpacing::Base06.px(&theme));
+    let chevron = div()
+        .flex_none()
+        .when(collapsed, |chevron| {
+            chevron
+                .opacity(0.)
+                .group_hover(BUTTON_GROUP, |style| style.opacity(1.))
+        })
+        .child(glyph(
+            if collapsed {
+                "icons/chevron-right.svg"
+            } else {
+                "icons/chevron-down.svg"
+            },
+            IconSize::XSmall.px(&theme),
+            theme.text_muted,
+        ));
+    let title: AnyElement = if live_row {
+        // One string so a single shimmer sweeps the whole row, like the
+        // "Working for" indicator. It needs the row's definite width (see the
+        // header below).
+        let text = live_thought_label(&label, timing.as_deref(), preview.as_deref());
+        let role = Role::Body.of(&theme);
+        if theme.ui.reduce_motion {
+            role.apply(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(theme.accent_text),
+            )
+            .child(text)
+            .into_any_element()
+        } else {
+            role.apply(div().flex_1().min_w_0())
                 .child(
-                    div()
-                        .flex_initial()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(DynamicSpacing::Base06.px(&theme))
-                        .child(
-                            Role::BodyStrong
-                                .of(&theme)
-                                .apply(div().flex_none().text_color(theme.accent_text))
-                                .child(label),
-                        )
-                        .when_some(timing, |row, timing| {
-                            row.child(
-                                Role::Body
-                                    .of(&theme)
-                                    .apply(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .font_weight(weight::base())
-                                            .text_color(theme.text_muted),
-                                    )
-                                    .child(timing),
-                            )
-                        }),
+                    ShimmerText::new(text, theme.text_muted, theme.accent).with_animation(
+                        ElementId::NamedInteger("thinking-shimmer".into(), id),
+                        Animation::new(Duration::from_millis(2000)).repeat(),
+                        |mut text, delta| {
+                            text.phase = delta;
+                            text
+                        },
+                    ),
                 )
-                .child(glyph(
-                    if collapsed {
-                        "icons/chevron-right.svg"
-                    } else {
-                        "icons/chevron-down.svg"
-                    },
-                    IconSize::XSmall.px(&theme),
-                    theme.text_muted,
-                ))
-                .on_click({
-                    let collapsed_thoughts = collapsed_thoughts.clone();
-                    let scroller = scroller.clone();
-                    move |_, _, cx| {
-                        toggle_thought(
-                            key,
-                            streaming,
-                            expand_while_streaming,
-                            &mut collapsed_thoughts.borrow_mut(),
-                        );
-                        scroller.remeasure_toggle(key.0);
-                        cx.refresh_windows();
-                    }
-                }),
-        );
+                .into_any_element()
+        }
+    } else {
+        let label_el = if collapsed {
+            Role::Body
+                .of(&theme)
+                .apply(div().flex_none().text_color(theme.text_muted))
+                .group_hover(BUTTON_GROUP, move |style| {
+                    style.text_color(theme.text_primary)
+                })
+                .child(label)
+        } else {
+            Role::BodyStrong
+                .of(&theme)
+                .apply(div().flex_none().text_color(theme.accent_text))
+                .child(label)
+        };
+        div()
+            .flex_initial()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(DynamicSpacing::Base06.px(&theme))
+            .child(label_el)
+            .when_some(timing, |row, timing| {
+                row.child(
+                    Role::Body
+                        .of(&theme)
+                        .apply(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(weight::base())
+                                .text_color(theme.text_muted),
+                        )
+                        .child(timing),
+                )
+            })
+            .into_any_element()
+    };
+    card = card.child(
+        div()
+            .id(ElementId::NamedInteger("thought-toggle".into(), id))
+            .group(BUTTON_GROUP)
+            // A settled header hugs the label and chevron, so an open body's
+            // chevron does not park on the card's trailing edge. The live
+            // shimmer row takes the full width instead.
+            .when(live_row, |header| header.w_full())
+            .when(!live_row, |header| header.max_w_full())
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(DynamicSpacing::Base08.px(&theme))
+            .cursor_pointer()
+            .hover(|style| style.text_color(theme.text_primary))
+            .child(title)
+            .child(chevron)
+            .on_click({
+                let collapsed_thoughts = collapsed_thoughts.clone();
+                let scroller = scroller.clone();
+                move |_, _, cx| {
+                    toggle_thought(
+                        key,
+                        streaming,
+                        expand_while_streaming,
+                        &mut collapsed_thoughts.borrow_mut(),
+                    );
+                    scroller.remeasure_toggle(key.0);
+                    cx.refresh_windows();
+                }
+            }),
+    );
     if !collapsed {
         // Cap only once the body is actually painted. A collapsed card is a
         // title; copying up to [`THINKING_TEXT_CAP`] characters on every
@@ -692,5 +813,57 @@ pub(crate) fn thinking_follow_after(clamped: Pixels, max: Pixels, delta_y: Pixel
         Some(false)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::{live_thought_label, thinking_preview};
+
+    #[test]
+    fn the_live_label_composes_the_timing_and_the_preview() {
+        assert_eq!(
+            live_thought_label("Thinking", Some("for 12s"), Some("checking the fold")),
+            "Thinking for 12s · checking the fold"
+        );
+        // Nothing streamed a line yet: the timing alone.
+        assert_eq!(
+            live_thought_label("Thinking", Some("for 12s"), None),
+            "Thinking for 12s"
+        );
+        // No measured duration: the preview alone, without a stray separator.
+        assert_eq!(
+            live_thought_label("Thinking", None, Some("checking the fold")),
+            "Thinking · checking the fold"
+        );
+        assert_eq!(live_thought_label("Thinking", None, None), "Thinking");
+    }
+
+    #[test]
+    fn preview_is_the_last_non_empty_line() {
+        assert_eq!(
+            thinking_preview("first line\nsecond line\n\n  \n").as_deref(),
+            Some("second line")
+        );
+    }
+
+    #[test]
+    fn preview_strips_markdown_markers() {
+        assert_eq!(
+            thinking_preview("intro\n**Exploring the repo**").as_deref(),
+            Some("Exploring the repo")
+        );
+        assert_eq!(
+            thinking_preview("## Plan `foo`").as_deref(),
+            Some("Plan foo")
+        );
+        assert_eq!(thinking_preview("- check `bar`").as_deref(), Some("check bar"));
+    }
+
+    #[test]
+    fn preview_skips_marker_only_lines_and_empty_input() {
+        assert_eq!(thinking_preview("real\n**\n##").as_deref(), Some("real"));
+        assert_eq!(thinking_preview(""), None);
+        assert_eq!(thinking_preview("\n  \n"), None);
     }
 }

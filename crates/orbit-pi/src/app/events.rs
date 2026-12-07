@@ -992,6 +992,11 @@ impl OrbitApp {
             if own_prompt && !parked.execution.status().is_in_progress() {
                 parked.transcript.abandon_reply();
                 parked.busy = false;
+                // pi rejected the prompt, so no run owns this turn any more:
+                // close the parked clock too, or the row stays unfolded after
+                // adopt until the next prompt.
+                parked.turns.finish();
+                parked.transcript.set_open_turn_start(None);
                 take_restore(&mut restore, parked.on_agent_settled_queue());
             }
             match &event {
@@ -1007,6 +1012,10 @@ impl OrbitApp {
                     // The clock was parked open with this run. Close it here;
                     // the active view's `finish_turn` does not see this process.
                     parked.turns.finish();
+                    // Close the parked transcript's own clock too, so the
+                    // settled row folds the moment it is adopted instead of
+                    // waiting for the next prompt.
+                    parked.transcript.set_open_turn_start(None);
                     parked.interaction = ParkedInteraction::default();
                     parked.retry_detail = None;
                     // A settled run has no queued continuation left; clear

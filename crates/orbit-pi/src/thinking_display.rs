@@ -1,31 +1,25 @@
 //! Whether a thinking step streams open (Settings → Behavior).
 //!
-//! On (the default) the card is open while that step is still reasoning.
-//! Off, it stays a one-line header until the reader opens it. Either way a
-//! finished step collapses unless the reader opened that card themselves.
+//! Off (the default) keeps a reasoning step to one line, with a live preview of
+//! its newest line, until the reader opens it. On, the card is open while that
+//! step is still reasoning.
+//! Either way a finished step collapses unless the reader opened it themselves.
 //! Persisted to `~/.orbit-pi/thinking-display.json`. A missing or malformed
-//! file can only fall back to on.
+//! file falls back to off.
 
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
-/// The persisted "expand thinking while it streams" preference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The persisted "expand thinking while it streams" preference. Off by
+/// default, which is also the derived default for the field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ThinkingDisplay {
     pub expand_while_streaming: bool,
 }
 
-impl Default for ThinkingDisplay {
-    fn default() -> Self {
-        Self {
-            expand_while_streaming: true,
-        }
-    }
-}
-
 impl ThinkingDisplay {
-    /// Read `~/.orbit-pi/thinking-display.json`, defaulting to on.
+    /// Read `~/.orbit-pi/thinking-display.json`, defaulting to off.
     pub fn load() -> Self {
         std::fs::read_to_string(store_path())
             .map(|raw| Self::from_json(&raw))
@@ -33,7 +27,7 @@ impl ThinkingDisplay {
     }
 
     /// Parse a store file. Anything that is not a boolean `expand_while_streaming`
-    /// is on, so a newer or broken file cannot hide reasoning by accident.
+    /// falls back to the default (off).
     pub fn from_json(raw: &str) -> Self {
         serde_json::from_str::<Value>(raw)
             .ok()
@@ -71,8 +65,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_expands_while_streaming() {
-        assert!(ThinkingDisplay::default().expand_while_streaming);
+    fn the_default_stays_one_line_while_streaming() {
+        assert!(!ThinkingDisplay::default().expand_while_streaming);
     }
 
     #[test]
@@ -86,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_or_missing_json_falls_back_to_on() {
+    fn malformed_or_missing_json_falls_back_to_off() {
         for raw in [
             "not json at all",
             "{}",
@@ -95,7 +89,7 @@ mod tests {
             "",
         ] {
             assert!(
-                ThinkingDisplay::from_json(raw).expand_while_streaming,
+                !ThinkingDisplay::from_json(raw).expand_while_streaming,
                 "{raw}"
             );
         }

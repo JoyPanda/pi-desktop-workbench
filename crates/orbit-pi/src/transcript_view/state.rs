@@ -205,9 +205,19 @@ pub(crate) struct RowPaint {
     /// Open a thinking step while it is still reasoning.
     pub(crate) expand_thinking: bool,
     pub(crate) live: bool,
-    /// This assistant row is behind a later user message and is not part of
-    /// the turn still in progress. Pre-prose work folds behind Worked for.
-    pub(crate) earlier: bool,
+    /// The run is still writing this row. True for the streaming row, and for
+    /// the open turn's last row between two provider messages, when
+    /// `streaming` has already been cleared but the turn clock still says the
+    /// run is going. Its steps fold behind the one line one at a time,
+    /// leaving only the step being written in the timeline; everything that
+    /// must stay steady across that gap keys off this rather than `live`.
+    ///
+    /// False for a row the clock does not claim — a reloaded session, or an
+    /// aborted run whose clock has been closed (see `show_prompt_turn`).
+    pub(crate) writing: bool,
+    /// This row is a finished turn: its tool groups fold behind one
+    /// Worked for line, which the reader can open.
+    pub(crate) settled: bool,
     pub(crate) live_elapsed: Option<Duration>,
     /// Live output rate for the streaming row (`None` until meaningful).
     pub(crate) live_tps: Option<f64>,

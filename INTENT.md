@@ -808,20 +808,30 @@ explicit per-group or per-call toggle always wins, so the setting only moves the
 default and never fights the reader.
 
 Expand thinking — Settings → Behavior, stored in
-`~/.orbit-pi/thinking-display.json` (`thinking_display.rs`) — defaults on.
-While a step is still reasoning and the reader has not chosen, its card is
-open. When that step ends the card collapses to one line; an explicit open or
-close survives the end of the step. Turning the setting off keeps streaming
-thoughts on that one line until the reader opens one. The latest assistant
-row — including one that has just finished, until the next user request —
-keeps those cards in step order and does not draw Worked for. A steer inside
-the turn still in progress does not fold that row either. An earlier row,
-one a later user message has closed, draws Worked for when tools ran before
-its first prose. That line hides those tools and the thoughts that belong to
-them. The first prose, the thought on that step, and any later tools stay
-outside. A row that only thought, with no such tools, does not draw Worked
-for. With no elapsed time the line still reads Worked. Opening the fold lasts
-for this loaded transcript; a reload clears it.
+`~/.orbit-pi/thinking-display.json` (`thinking_display.rs`) — defaults off.
+With it off, a step that is still reasoning is one muted line reading
+Thinking, its elapsed time, and a preview of its newest line; the reader
+opens it for the full body. Turning the setting on makes the card open while
+the step streams. When that step ends the card collapses to one line; an
+explicit open or close survives the end of the step. How Cursor and Codex
+render the same thing — and where this deliberately differs — is archived in
+`docs/reasoning-display-notes.md`. A finished turn folds everything it did
+behind one line at the top of the row — every tool group and every step's
+reasoning, in step order — and the line names what it hides: Worked for 5m
+19s when a tool group is behind it, Thought for 12s when only reasoning is.
+A turn still running folds
+the same way one step behind: the work of every step it has moved past is
+behind the line, and only the step it is writing stays in the timeline, so a
+long turn never stacks finished thoughts above the answer it is writing.
+Prose stays outside in its own order, so a row is one fold line plus what it
+said. The fold is decided by the turn, not by the next prompt: a run that
+ends collapses at once, even when nothing follows it yet, and a steer inside
+a running turn folds the row it split off as soon as the run moves on to the
+next row. A row that only spoke draws no fold line. The fold line wears the
+collapsed Thought row's shape — muted body ink, chevron on hover, the same
+inset — so the two read as one thing. Opening it puts every thought and tool
+group back in place, and that choice lasts for this loaded transcript; a
+reload clears it.
 
 The sessions sidebar reads as three levels, not one: the "Projects" section
 label in muted 12px, a project group header in the accent's hue at body-ink

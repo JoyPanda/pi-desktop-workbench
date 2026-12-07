@@ -3,12 +3,14 @@
 //! Rows are plain GPUI flex trees (no component library): a user turn's text
 //! fills the same reading column as assistant prose, assistant turns are
 //! Start-aligned prose. A
-//! ghost copy/timestamp footer reveals on row hover. The latest assistant
-//! row keeps thinking headers and tool groups in step order and never draws
-//! **Worked for**. An earlier row — one a later user message has closed, and
-//! that is not still inside the open turn — folds the work before its first
-//! prose behind **Worked for**, thoughts included. The first prose, the
-//! thought on that step, and everything after stay outside the fold.
+//! ghost copy/timestamp footer reveals on row hover. A finished turn folds
+//! everything it did on its assistant row — every tool group and every step's
+//! reasoning — behind one **Worked for** line (or **Thought for** when the
+//! turn only reasoned); a turn still running folds the same way one step
+//! behind, so only the step it is writing stays in the timeline. Folding is
+//! decided by the turn, not by the next prompt. What stays outside the fold
+//! is what the turn said: prose in its own order. A row that only spoke draws
+//! no line.
 //!
 //! Timestamps render on the footer when pi provides one (snapshot
 //! `timestamp` fields, or a wall-clock stamp taken at `message_end`).
@@ -278,6 +280,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         cx.draw(
@@ -357,6 +361,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         cx.draw(
@@ -393,11 +399,18 @@ mod tests {
     }
 
     #[test]
-    fn fold_label_falls_back_without_elapsed() {
-        assert_eq!(fold_label(None), "Worked");
+    fn fold_label_names_what_the_turn_did() {
+        // A turn that ran tools worked.
+        assert_eq!(fold_label(None, true), "Worked");
         assert_eq!(
-            fold_label(Some(Duration::from_secs(341))),
+            fold_label(Some(Duration::from_secs(341)), true),
             "Worked for 5 minutes 41 seconds"
+        );
+        // A turn that only reasoned thought — same line, own verb.
+        assert_eq!(fold_label(None, false), "Thought");
+        assert_eq!(
+            fold_label(Some(Duration::from_secs(12)), false),
+            "Thought for 12 seconds"
         );
     }
 
@@ -762,15 +775,23 @@ mod tests {
         assert_eq!(tool_group_end(&steps, 0), 2);
         assert_eq!(tool_group_end(&steps, 2), 3);
         assert_eq!(tool_group_end(&steps, 3), 4);
-        assert!(group_is_before_answer(&steps, 2));
-        assert!(group_is_before_answer(&steps, 3));
-        assert!(!group_is_before_answer(&steps, 4));
-        assert!(has_pre_answer_tools(&steps));
+        // The line hides every group of a folded row.
+        let hidden = hidden_work(&steps, 4);
+        assert!(hidden.any && hidden.tools);
+        // A group that straddles the fold keeps its card, so the line stands
+        // for nothing — only the thought below the fold is really hidden.
+        let straddled = hidden_work(&steps, 1);
+        assert!(
+            straddled.any && !straddled.tools,
+            "a straddling group is on screen, so the line reads Thought"
+        );
         let thinking_only = vec![Step {
             thinking: "only".into(),
             ..Step::default()
         }];
-        assert!(!has_pre_answer_tools(&thinking_only));
+        let hidden = hidden_work(&thinking_only, 1);
+        assert!(hidden.any && !hidden.tools);
+        assert!(!hidden_work(&thinking_only, 0).any);
     }
 
     #[test]
@@ -822,6 +843,19 @@ mod tests {
         assert_eq!(explicit.get(&key), Some(&false));
         explicit.insert(key, true);
         assert!(thought_body_open(key, false, false, &explicit));
+    }
+
+    #[test]
+    fn a_collapsed_live_thought_opens_on_the_first_click() {
+        // Settings → Behavior → Expand thinking is off by default, so the
+        // streaming card starts closed and the first click must open it.
+        let key = (0, 0);
+        let mut explicit = HashMap::new();
+        assert!(!thought_body_open(key, true, false, &explicit));
+        toggle_thought(key, true, false, &mut explicit);
+        assert_eq!(explicit.get(&key), Some(&true));
+        toggle_thought(key, true, false, &mut explicit);
+        assert_eq!(explicit.get(&key), Some(&false));
     }
 
     #[test]
@@ -2324,87 +2358,23 @@ mod tests {
         }
     }
 
-    fn assistant_row() -> ChatMessage {
-        ChatMessage {
-            user: false,
-            summary: None,
-            steps: vec![Step::default()],
-            images: Vec::new(),
-            elapsed: None,
-            finished_at: None,
-            error: None,
-            aborted: false,
-            entry_ids: Vec::new(),
-        }
-    }
-
     #[test]
-    fn assistant_row_is_earlier_only_after_a_later_user_outside_the_open_turn() {
-        let notice = || ChatMessage {
-            user: false,
-            summary: Some(SummaryRow {
-                branch: false,
-                summary: "note".into(),
-                tokens_before: None,
-                notice: Some("plan".into()),
-            }),
-            steps: Vec::new(),
-            images: Vec::new(),
-            elapsed: None,
-            finished_at: None,
-            error: None,
-            aborted: false,
-            entry_ids: Vec::new(),
-        };
-        let messages = vec![assistant_row(), notice(), user_row("next")];
-        // A notice is not a user message, so it does not close the row.
-        assert!(!assistant_row_is_earlier(
-            0,
-            false,
-            &[assistant_row(), notice()],
-            None
-        ));
-        assert!(assistant_row_is_earlier(0, false, &messages, None));
-        // A compaction summary is not a user message either.
-        let compaction = ChatMessage {
-            user: false,
-            summary: Some(SummaryRow {
-                branch: false,
-                summary: "compacted".into(),
-                tokens_before: Some(1_000),
-                notice: None,
-            }),
-            steps: Vec::new(),
-            images: Vec::new(),
-            elapsed: None,
-            finished_at: None,
-            error: None,
-            aborted: false,
-            entry_ids: Vec::new(),
-        };
-        assert!(!assistant_row_is_earlier(
-            0,
-            false,
-            &[assistant_row(), compaction],
-            None
-        ));
-        // The streaming row stays open even when a later user message exists.
-        assert!(!assistant_row_is_earlier(0, true, &messages, None));
-        // No later message: the latest row.
-        assert!(!assistant_row_is_earlier(0, false, &[assistant_row()], None));
-        // A steer inside the open turn (start 0) does not fold the assistant
-        // row that the steer split off.
-        let steered = vec![
-            user_row("prompt"),
-            assistant_row(),
-            user_row("steer"),
-            assistant_row(),
-        ];
-        assert!(!assistant_row_is_earlier(1, false, &steered, Some(0)));
-        // Once that turn is closed, the user row is a fold boundary.
-        assert!(assistant_row_is_earlier(1, false, &steered, None));
-        // The assistant after the steer is the latest row.
-        assert!(!assistant_row_is_earlier(3, false, &steered, None));
+    fn assistant_row_is_settled_when_its_turn_has_ended() {
+        // No open turn and not streaming: a finished turn, even with nothing
+        // after it yet. This is the row the reader is looking at when a run
+        // ends.
+        assert!(assistant_row_is_settled(0, false, None));
+        // A streaming row is never settled.
+        assert!(!assistant_row_is_settled(0, true, None));
+        // A steer inside the open turn (start 0) leaves both its assistant
+        // rows in the run — the caller folds the ones before the last.
+        assert!(!assistant_row_is_settled(1, false, Some(0)));
+        assert!(!assistant_row_is_settled(3, false, Some(0)));
+        // A row from a turn before the open one is already settled.
+        assert!(assistant_row_is_settled(0, false, Some(2)));
+        // The turn ending is what flips it.
+        assert!(assistant_row_is_settled(1, false, None));
+        assert!(assistant_row_is_settled(3, false, None));
     }
 
     #[test]
@@ -2855,6 +2825,7 @@ mod tests {
             expanded_files: Rc::new(RefCell::new(HashSet::new())),
             agent_calls: crate::agent_call_display::AgentCallDisplay::FollowRun,
             expand_thinking: true,
+            open_turn_start: None,
             expanded_activities: Rc::new(RefCell::new(HashMap::new())),
             expanded_tools: Rc::new(RefCell::new(HashSet::new())),
             copied: Rc::new(RefCell::new(HashMap::new())),
@@ -2882,7 +2853,6 @@ mod tests {
             fork_session: None,
             search_hits: None,
             search_active: None,
-            open_turn_start: None,
             parse_generation: 0,
         }
     }
@@ -3199,7 +3169,11 @@ mod tests {
         scroller: MessageScrollerState,
         main_width: Pixels,
         open_work: bool,
+        /// `Some` when these rows belong to a turn still running: their tool
+        /// groups stay in the timeline instead of folding behind Worked for.
+        open_turn_start: Option<usize>,
         live: bool,
+        expand_thinking: bool,
     }
 
     impl gpui::Render for SelectTestView {
@@ -3210,6 +3184,8 @@ mod tests {
                 self.scroller.clone(),
             );
             view.main_width = self.main_width;
+            view.expand_thinking = self.expand_thinking;
+            view.open_turn_start = self.open_turn_start;
             if self.open_work {
                 view.expanded_turns.borrow_mut().insert(0);
                 for tool_ix in 0..self.messages.borrow()[0].tools().count() {
@@ -3292,6 +3268,162 @@ mod tests {
         assert!(bounds.size.width > px(0.), "the indicator carries a label");
     }
 
+    /// A step can carry prose and a tool call together — "I'll read the
+    /// file." followed by the read. Folding hides the tool group only; the
+    /// sentence belongs to the answer and must survive the fold.
+    #[gpui::test]
+    fn folding_a_tool_group_keeps_the_prose_on_that_step(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![
+                Step {
+                    text: "I'll read the file.".into(),
+                    tools: vec![ToolCall {
+                        name: "read".into(),
+                        summary: "src/main.rs".into(),
+                        path: Some("src/main.rs".into()),
+                        added: 0,
+                        removed: 0,
+                        id: None,
+                        args: None,
+                        output: None,
+                        failed: false,
+                        facts: Default::default(),
+                    }],
+                    ..Step::default()
+                },
+                Step {
+                    text: "It handles the resize in one place.".into(),
+                    ..Step::default()
+                },
+            ],
+            images: Vec::new(),
+            elapsed: Some(Duration::from_secs(6)),
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        }]));
+        let scroller = MessageScrollerState::new(1);
+        // A finished turn: the tool group folds.
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller,
+                main_width: px(900.),
+                open_work: false,
+                live: false,
+                expand_thinking: true,
+                open_turn_start: None,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(cx.debug_bounds("turn-fold-0").is_some());
+        // Assevered before the group check: restoring the old whole-step
+        // `continue` drops this prose, and that is the regression to catch.
+        assert!(
+            cx.debug_bounds("assistant-step-0-0").is_some(),
+            "the sentence on the tool step stays"
+        );
+        assert!(cx.debug_bounds("assistant-step-0-1").is_some());
+        assert!(
+            cx.debug_bounds("activity-group-0-0").is_none(),
+            "the tool group is folded"
+        );
+    }
+
+    /// Clicking anywhere on the Worked for line opens it — including the empty
+    /// space to the right of the label, which is why the row spans the column.
+    #[gpui::test]
+    fn the_worked_for_line_opens_from_the_end_of_the_row(cx: &mut gpui::TestAppContext) {
+        use gpui::Modifiers;
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let tool = ToolCall {
+            name: "bash".into(),
+            summary: "cargo test".into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: Some(serde_json::json!({ "command": "cargo test" })),
+            output: None,
+            failed: false,
+            facts: Default::default(),
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
+            user_row("go"),
+            ChatMessage {
+                user: false,
+                summary: None,
+                steps: vec![Step {
+                    tools: vec![tool],
+                    ..Step::default()
+                }],
+                images: Vec::new(),
+                elapsed: Some(Duration::from_secs(3)),
+                finished_at: None,
+                error: None,
+                aborted: false,
+                entry_ids: Vec::new(),
+            },
+        ]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let expanded_turns: Rc<RefCell<HashSet<usize>>> = Rc::new(RefCell::new(HashSet::new()));
+
+        struct FoldRowView {
+            messages: Rc<RefCell<Vec<ChatMessage>>>,
+            state: TextSelectionState,
+            scroller: MessageScrollerState,
+            expanded_turns: Rc<RefCell<HashSet<usize>>>,
+        }
+        impl gpui::Render for FoldRowView {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                // The fold state outlives each paint, like the real view's.
+                let mut view = test_view(self.state.clone(), self.messages.clone(), self.scroller.clone());
+                view.expanded_turns = self.expanded_turns.clone();
+                view.open_turn_start = None;
+                render_transcript(view, cx)
+            }
+        }
+        // The card is the window's root, not a `draw` probe: `on_click` only
+        // fires on an up whose hitbox was hovered by the down, so the frame's
+        // hitboxes have to survive both repaints (see the changed-files test).
+        cx.replace_root_view(|_, _| FoldRowView {
+            messages: messages.clone(),
+            state: state.clone(),
+            scroller: MessageScrollerState::new(2),
+            expanded_turns: expanded_turns.clone(),
+        });
+        let paint = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        paint(cx);
+        let fold = cx.debug_bounds("turn-fold-1").expect("worked for");
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(fold.size.width > px(400.), "the line spans the column");
+        // The label and chevron sit at the start; this is empty space.
+        let empty_tail = gpui::point(fold.right() - px(8.), fold.center().y);
+        cx.simulate_mouse_move(empty_tail, None, Modifiers::none());
+        cx.simulate_click(empty_tail, Modifiers::none());
+        paint(cx);
+        assert!(
+            expanded_turns.borrow().contains(&1),
+            "a click past the label still toggles the fold"
+        );
+        assert!(cx.debug_bounds("activity-group-1-0").is_some());
+    }
+
     /// A provider/agent failure already surfaces on the composer banner.
     /// Painting the same text as a red card in the transcript body duplicated
     /// that prompt (timeouts, aborted RPC, unsupported models).
@@ -3336,6 +3468,8 @@ mod tests {
                 main_width: px(900.),
                 open_work: true,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         let _ = cx.draw(
@@ -3409,6 +3543,8 @@ mod tests {
                     main_width: px(900.),
                     open_work: open,
                     live: false,
+                    expand_thinking: true,
+                    open_turn_start: None,
                 })
             });
             cx.draw(
@@ -3460,6 +3596,8 @@ mod tests {
                     main_width: px(900.),
                     open_work: open,
                     live: false,
+                    expand_thinking: true,
+                    open_turn_start: None,
                 })
             });
             cx.draw(
@@ -3489,6 +3627,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         cx.draw(
@@ -3548,6 +3688,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         for width in [1400., 900., 1800.] {
@@ -3664,6 +3806,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
 
@@ -3752,6 +3896,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         cx.draw(
@@ -3781,6 +3927,66 @@ mod tests {
         assert!(
             bounds("H13").right() > frame.right(),
             "the last column is clipped inside the table, not by growing the frame"
+        );
+    }
+
+    /// Settings → Behavior → Expand thinking is off by default, so a step that
+    /// is still reasoning is a flat one-line row whose ink is a shimmer with no
+    /// intrinsic width. The row must carry the message column's width itself —
+    /// a `w_full()` header inside a fit-content card resolves that percentage
+    /// against nothing and the preview collapses to the chevron.
+    #[gpui::test]
+    fn the_collapsed_live_thought_row_spans_the_message_column(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let messages = test_messages();
+        let reasoning = "Reading the failing test\nChecking the fold boundary";
+        messages.borrow_mut()[0].steps = vec![Step {
+            thinking: reasoning.into(),
+            ..Step::default()
+        }];
+        let scroller = MessageScrollerState::new(messages.borrow().len());
+        let width = 1200.;
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller,
+                main_width: px(width),
+                open_work: false,
+                live: true,
+                expand_thinking: false,
+                open_turn_start: None,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(width), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        let row = cx
+            .debug_bounds("thought-card-0-0")
+            .expect("the live thought row is visible");
+        assert_eq!(
+            row.size.width,
+            prose_column_at(&theme, width),
+            "the collapsed live row spans the column: {row:?}"
+        );
+        assert!(
+            row.size.height < px(48.),
+            "it stays a single line: {row:?}"
+        );
+        assert!(
+            !state
+                .borrow()
+                .blocks
+                .iter()
+                .any(|block| block.text.contains("fold boundary")),
+            "the reasoning body is not painted while collapsed"
         );
     }
 
@@ -3825,6 +4031,8 @@ mod tests {
                 main_width: px(1800.),
                 open_work: true,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         for (width, live) in [(1800., false), (1100., false), (800., false), (1800., true)] {
@@ -3890,7 +4098,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn thoughts_stay_beside_split_tool_groups_and_out_of_the_fold(cx: &mut gpui::TestAppContext) {
+    fn a_reasoning_only_row_draws_its_own_fold(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let tool = |name: &str| ToolCall {
@@ -3942,6 +4150,8 @@ mod tests {
                     main_width: px(900.),
                     open_work: open,
                     live,
+                    expand_thinking: true,
+                    open_turn_start: None,
                 })
             });
             cx.draw(
@@ -3958,11 +4168,16 @@ mod tests {
             ..Step::default()
         }];
         paint(cx, false, false);
-        assert!(cx.debug_bounds("thought-card-0-0").is_some());
         assert!(
-            cx.debug_bounds("turn-fold-0").is_none(),
-            "thinking alone does not draw Worked for"
+            cx.debug_bounds("thought-card-0-0").is_none(),
+            "settled reasoning folds to one line"
         );
+        assert!(
+            cx.debug_bounds("turn-fold-0").is_some(),
+            "a reasoning-only turn still draws its one fold line"
+        );
+        paint(cx, true, false);
+        assert!(cx.debug_bounds("thought-card-0-0").is_some());
 
         messages.borrow_mut()[0].steps = vec![
             Step {
@@ -3981,15 +4196,19 @@ mod tests {
                 ..Step::default()
             },
         ];
-        // The settled row is still the latest one: no later user message, so
-        // the tools stay in the timeline and Worked for is not drawn.
-        paint(cx, true, false);
+        // The turn that produced this row has ended, so its work folds — with
+        // or without a later prompt.
+        paint(cx, false, false);
         assert!(
-            cx.debug_bounds("turn-fold-0").is_none(),
-            "the latest assistant row does not draw Worked for"
+            cx.debug_bounds("turn-fold-0").is_some(),
+            "a finished turn draws its fold on its own"
         );
-        assert!(cx.debug_bounds("thought-card-0-0").is_some());
-        assert!(cx.debug_bounds("activity-group-0-0").is_some());
+        assert!(
+            cx.debug_bounds("thought-card-0-0").is_none(),
+            "the step's reasoning is inside the fold"
+        );
+        assert!(cx.debug_bounds("activity-group-0-0").is_none());
+        assert!(cx.debug_bounds("assistant-step-0-2").is_some());
         let copies = state
             .borrow()
             .blocks
@@ -4001,20 +4220,7 @@ mod tests {
             "a settled thought is one card, not a second copy"
         );
 
-        messages.borrow_mut().push(ChatMessage {
-            user: true,
-            summary: None,
-            steps: vec![Step {
-                text: "a later request".into(),
-                ..Step::default()
-            }],
-            images: Vec::new(),
-            elapsed: None,
-            finished_at: None,
-            error: None,
-            aborted: false,
-            entry_ids: Vec::new(),
-        });
+        // Opening the fold restores every group in place, in step order.
         paint(cx, true, false);
         let fold = cx.debug_bounds("turn-fold-0").expect("worked-for fold");
         let thought0 = cx.debug_bounds("thought-card-0-0").expect("first thought");
@@ -4032,17 +4238,33 @@ mod tests {
         assert!(group1.top() < thought2.top());
         assert!(thought2.top() < answer.top());
 
+        messages.borrow_mut().push(ChatMessage {
+            user: true,
+            summary: None,
+            steps: vec![Step {
+                text: "a later request".into(),
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        });
         paint(cx, false, false);
         assert!(cx.debug_bounds("turn-fold-0").is_some());
         assert!(
             cx.debug_bounds("thought-card-0-0").is_none(),
-            "a pre-prose thought hides with the tools"
+            "reasoning folds with the tools"
         );
         assert!(cx.debug_bounds("thought-card-0-1").is_none());
         assert!(cx.debug_bounds("activity-group-0-0").is_none());
         assert!(cx.debug_bounds("tool-card-0-0").is_none());
-        assert!(cx.debug_bounds("thought-card-0-2").is_some());
-        assert!(cx.debug_bounds("assistant-step-0-2").is_some());
+        assert!(
+            cx.debug_bounds("assistant-step-0-2").is_some(),
+            "the answer text stays outside the fold"
+        );
         messages.borrow_mut().pop();
 
         messages.borrow_mut()[0].steps = vec![
@@ -4067,7 +4289,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn earlier_rows_fold_pre_prose_work_and_keep_the_rest(cx: &mut gpui::TestAppContext) {
+    fn a_settled_row_folds_its_work_and_keeps_prose(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let tool = |name: &str| ToolCall {
@@ -4094,6 +4316,8 @@ mod tests {
                     main_width: px(900.),
                     open_work: open,
                     live: false,
+                    expand_thinking: true,
+                    open_turn_start: None,
                 })
             });
             cx.draw(
@@ -4122,8 +4346,18 @@ mod tests {
         });
         messages.borrow_mut().push(user_row("later"));
         paint(cx, false);
-        assert!(cx.debug_bounds("turn-fold-0").is_some());
-        assert!(cx.debug_bounds("thought-card-0-0").is_none());
+        assert!(
+            cx.debug_bounds("turn-fold-0").is_some(),
+            "a finished turn folds even with nothing after it"
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-label-0-worked").is_some(),
+            "a turn that ran tools reads Worked"
+        );
+        assert!(
+            cx.debug_bounds("thought-card-0-0").is_none(),
+            "the step's reasoning folds into that one line"
+        );
         assert!(cx.debug_bounds("activity-group-0-0").is_none());
         assert!(
             cx.debug_bounds("stopped-marker").is_some(),
@@ -4167,14 +4401,21 @@ mod tests {
         paint(cx, false);
         assert!(cx.debug_bounds("activity-group-0-0").is_none());
         assert!(
-            cx.debug_bounds("activity-group-0-2").is_some(),
-            "work after the first prose stays outside the fold"
+            cx.debug_bounds("activity-group-0-2").is_none(),
+            "a tool group after the first prose folds too"
         );
         assert!(cx.debug_bounds("assistant-step-0-1").is_some());
+        assert!(cx.debug_bounds("assistant-step-0-3").is_some());
+        paint(cx, true);
+        assert!(cx.debug_bounds("activity-group-0-0").is_some());
+        assert!(
+            cx.debug_bounds("activity-group-0-2").is_some(),
+            "opening the fold puts every tool group back in place"
+        );
     }
 
     #[gpui::test]
-    fn an_explicitly_opened_thought_stays_open_under_the_fold(cx: &mut gpui::TestAppContext) {
+    fn a_thought_the_reader_opened_still_folds_with_its_row(cx: &mut gpui::TestAppContext) {
         let cx = cx.add_empty_window();
         cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
         let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
@@ -4257,21 +4498,250 @@ mod tests {
         paint(cx, false);
         assert!(
             cx.debug_bounds("thought-card-0-0").is_none(),
-            "the closed fold hides a thought the reader had opened"
+            "the settled fold hides the reasoning with the tools"
         );
+        assert!(cx.debug_bounds("activity-group-0-0").is_none());
         paint(cx, true);
-        assert!(cx.debug_bounds("thought-card-0-0").is_some());
+        assert!(
+            cx.debug_bounds("thought-card-0-0").is_some(),
+            "opening the fold restores the reasoning row"
+        );
+        assert!(cx.debug_bounds("activity-group-0-0").is_some());
         let copies = state
             .borrow()
             .blocks
             .iter()
             .filter(|block| block.text.contains("kept open"))
             .count();
-        assert_eq!(copies, 1, "opening the fold shows the thought body again");
+        assert_eq!(
+            copies, 1,
+            "the reader's explicit open survives inside the fold"
+        );
+    }
+
+    /// Multi-step reasoning with no tools: the row still folds to exactly one
+    /// line (Thought for …), so nine steps do not become nine rows.
+    #[gpui::test]
+    fn a_reasoning_only_row_folds_to_a_single_thought_line(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let step = |thought: &str| Step {
+            thinking: thought.into(),
+            ..Step::default()
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![
+                step("one"),
+                step("two"),
+                step("three"),
+                Step {
+                    text: "the answer".into(),
+                    ..Step::default()
+                },
+            ],
+            images: Vec::new(),
+            elapsed: Some(Duration::from_secs(19)),
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        }]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(1),
+                main_width: px(900.),
+                open_work: false,
+                live: false,
+                expand_thinking: true,
+                open_turn_start: None,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-0").is_some(),
+            "a reasoning-only turn draws one fold line"
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-label-0-thought").is_some(),
+            "with no tools the line reads Thought, not Worked"
+        );
+        for selector in ["thought-card-0-0", "thought-card-0-1", "thought-card-0-2"] {
+            assert!(
+                cx.debug_bounds(selector).is_none(),
+                "{selector} is inside the fold, not a row"
+            );
+        }
+        assert!(cx.debug_bounds("assistant-step-0-3").is_some());
+    }
+
+    /// A settled row folds its work into one line. The same row while it is
+    /// still being written folds everything behind that line but the step the
+    /// run is on, so a long turn does not stack finished thoughts above the
+    /// answer it is writing.
+    #[gpui::test]
+    fn a_running_row_folds_the_steps_it_has_finished(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let bash = || ToolCall {
+            name: "bash".into(),
+            summary: "bash".into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: None,
+            output: None,
+            failed: false,
+            facts: Default::default(),
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
+            ChatMessage {
+                user: false,
+                summary: None,
+                steps: vec![
+                    Step {
+                        thinking: "first thought".into(),
+                        tools: vec![bash()],
+                        ..Step::default()
+                    },
+                    Step {
+                        thinking: "second thought".into(),
+                        tools: vec![bash()],
+                        ..Step::default()
+                    },
+                    Step {
+                        thinking: "still reasoning".into(),
+                        ..Step::default()
+                    },
+                ],
+                images: Vec::new(),
+                elapsed: None,
+                finished_at: None,
+                error: None,
+                aborted: false,
+                entry_ids: Vec::new(),
+            },
+        ]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(1),
+                main_width: px(900.),
+                open_work: false,
+                live: true,
+                expand_thinking: false,
+                open_turn_start: Some(0),
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-0").is_some(),
+            "a running row draws the one line as soon as it has finished work"
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-label-0-worked").is_some(),
+            "the line names the tools the turn already ran"
+        );
+        assert!(
+            cx.debug_bounds("thought-card-0-0").is_none(),
+            "the finished step's reasoning is behind the line"
+        );
+        assert!(cx.debug_bounds("activity-group-0-0").is_none());
+        assert!(cx.debug_bounds("thought-card-0-1").is_none());
+        assert!(cx.debug_bounds("activity-group-0-1").is_none());
+        assert!(
+            cx.debug_bounds("thought-card-0-2").is_some(),
+            "the step being written stays in the timeline"
+        );
+    }
+
+    /// The next run works on its own row. The rows behind it stay folded —
+    /// a run in flight must not reopen a finished turn's tools.
+    #[gpui::test]
+    fn a_new_run_does_not_reopen_the_finished_rows(cx: &mut gpui::TestAppContext) {
+        use crate::transcript::Transcript;
+
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let mut transcript = Transcript::new();
+        transcript.load_from(&serde_json::json!({
+            "messages": [
+                {"role": "user", "content": "go"},
+                {"role": "assistant", "content": [
+                    {"type": "toolCall", "name": "bash", "arguments": {"command": "cargo test"}}
+                ]}
+            ]
+        }));
+        struct RowView {
+            transcript: Transcript,
+        }
+        impl gpui::Render for RowView {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.transcript.render(
+                    None,
+                    px(800.),
+                    px(900.),
+                    crate::agent_call_display::AgentCallDisplay::Expanded,
+                    true,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    cx,
+                )
+            }
+        }
+        let view = cx.update(|_, cx| cx.new(|_| RowView { transcript }));
+        let paint = |cx: &mut gpui::VisualTestContext| {
+            let view = view.clone();
+            cx.draw(
+                point(px(0.), px(0.)),
+                gpui::size(px(900.), px(1400.)),
+                |_, _| view.clone().into_any_element(),
+            );
+        };
+        paint(cx);
+        paint(cx);
+        assert!(cx.debug_bounds("turn-fold-1").is_some(), "settled row folds");
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        // The next prompt goes out: the clock reopens on the new turn only.
+        cx.update(|_, cx| {
+            view.update(cx, |view, _| {
+                view.transcript.expect_reply();
+                view.transcript.set_open_turn_start(Some(2));
+                assert!(view.transcript.append_user_message("next", Vec::new()));
+            });
+        });
+        paint(cx);
+        paint(cx);
+        assert!(
+            cx.debug_bounds("turn-fold-1").is_some(),
+            "a run in flight keeps the earlier turn folded"
+        );
+        assert!(
+            cx.debug_bounds("activity-group-1-0").is_none(),
+            "its tool groups stay behind the fold"
+        );
     }
 
     #[gpui::test]
-    fn a_new_prompt_shrinks_the_previous_assistant_row(cx: &mut gpui::TestAppContext) {
+    fn the_turn_ending_folds_the_row_and_shrinks_it(cx: &mut gpui::TestAppContext) {
         use crate::transcript::Transcript;
 
         let cx = cx.add_empty_window();
@@ -4294,6 +4764,8 @@ mod tests {
                 ]}
             ]
         }));
+        // The turn is still running: its tool groups stay in the timeline.
+        transcript.set_open_turn_start(Some(0));
         struct HeightView {
             transcript: Transcript,
         }
@@ -4325,16 +4797,24 @@ mod tests {
         };
         paint(cx);
         paint(cx);
+        // One row, three steps, turn still open: the two steps the run has
+        // finished are behind the line, and the step it is on stays.
+        assert!(cx.debug_bounds("turn-fold-1").is_some());
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(cx.debug_bounds("thought-card-1-0").is_none());
+        assert!(cx.debug_bounds("thought-card-1-1").is_none());
+        assert!(cx.debug_bounds("activity-group-1-1").is_none());
+        assert!(cx.debug_bounds("thought-card-1-2").is_some());
+        assert!(cx.debug_bounds("assistant-step-1-2").is_some());
         let before = cx
             .debug_bounds("transcript-row-1")
-            .expect("latest assistant row")
+            .expect("open-turn assistant row")
             .size
             .height;
-        assert!(cx.debug_bounds("turn-fold-1").is_none());
-        assert!(cx.debug_bounds("activity-group-1-0").is_some());
+        // The run ends. Nothing is appended; the turn clock is what closes it.
         cx.update(|_, cx| {
             view.update(cx, |view, _| {
-                assert!(view.transcript.append_user_message("next", Vec::new()));
+                view.transcript.set_open_turn_start(None);
             });
         });
         paint(cx);
@@ -4346,7 +4826,11 @@ mod tests {
             .height;
         assert!(
             after < before,
-            "the previous row shrinks once the next prompt lands, {after:?} vs {before:?}"
+            "the row shrinks when its turn ends, {after:?} vs {before:?}"
+        );
+        assert!(
+            cx.debug_bounds("thought-card-1-2").is_none(),
+            "the last step folds once the run stops writing it"
         );
         let fold = cx.debug_bounds("turn-fold-1").expect("worked for");
         let previous = cx.debug_bounds("transcript-row-0").expect("first prompt");
@@ -4354,18 +4838,21 @@ mod tests {
             fold.top() - previous.bottom() < px(80.),
             "the fold sits with the row, not below a stale gap"
         );
-        let next = cx.debug_bounds("transcript-row-2").expect("new prompt");
         let folded = cx.debug_bounds("transcript-row-1").expect("folded row");
+        let answer = cx
+            .debug_bounds("assistant-step-1-2")
+            .expect("prose stays outside the fold");
         assert!(
-            next.top() - folded.bottom() <= px(1.),
-            "the next prompt follows the folded row"
+            answer.bottom() <= folded.bottom() + px(1.),
+            "the prose is the row's last line once the tools fold"
         );
     }
 
+    /// A steer echo does not fold the row it has not replaced yet: that row
+    /// is still the run's last. Only the appearance of a new assistant row —
+    /// or the turn ending — folds it.
     #[gpui::test]
-    fn a_steer_keeps_the_open_turn_unfolded_until_the_turn_finishes(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn a_steer_does_not_fold_a_row_that_is_still_last(cx: &mut gpui::TestAppContext) {
         use crate::transcript::Transcript;
 
         let cx = cx.add_empty_window();
@@ -4423,8 +4910,12 @@ mod tests {
             .expect("assistant row inside the open turn")
             .size
             .height;
-        assert!(cx.debug_bounds("turn-fold-1").is_none());
-        assert!(cx.debug_bounds("activity-group-1-0").is_some());
+        assert!(
+            cx.debug_bounds("turn-fold-1").is_some(),
+            "the step the run has finished folds even while the turn is open"
+        );
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(cx.debug_bounds("assistant-step-1-1").is_some());
         cx.update(|_, cx| {
             view.update(cx, |view, _| {
                 assert!(view.transcript.append_user_message("steer", Vec::new()));
@@ -4438,7 +4929,8 @@ mod tests {
             .size
             .height;
         // The assistant row stops being last, so it loses the last-row
-        // padding. The tools stay; that is the whole height change.
+        // padding. The fold is unchanged: no new assistant row has replaced
+        // it yet, so it is still the row the run is writing.
         let theme = theme::Theme::for_id(theme::ThemeKey::ORBIT);
         let last_row_pad = DynamicSpacing::Base24.px(&theme) - DynamicSpacing::Base08.px(&theme);
         assert_eq!(
@@ -4447,10 +4939,9 @@ mod tests {
             "a steer only drops the last-row padding"
         );
         assert!(
-            cx.debug_bounds("turn-fold-1").is_none(),
-            "a steer does not fold the work being watched"
+            cx.debug_bounds("activity-group-1-0").is_none(),
+            "the steer echo does not re-open the work it folded"
         );
-        assert!(cx.debug_bounds("activity-group-1-0").is_some());
         cx.update(|_, cx| {
             view.update(cx, |view, _| {
                 view.transcript.set_open_turn_start(None);
@@ -4481,6 +4972,362 @@ mod tests {
         );
     }
 
+    /// A steer splits a turn into two assistant rows. When the turn ends, both
+    /// rows fold — one Worked for line each, not a merged one.
+    #[gpui::test]
+    fn a_steered_turn_folds_both_rows_once_it_ends(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let tool = |name: &str| ToolCall {
+            name: name.into(),
+            summary: name.into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: None,
+            output: None,
+            failed: false,
+            facts: Default::default(),
+        };
+        let work = |tool: ToolCall| ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![Step {
+                tools: vec![tool],
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: Some(Duration::from_secs(3)),
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        };
+        let answer = ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![Step {
+                text: "the answer".into(),
+                tools: vec![tool("read")],
+                ..Step::default()
+            }],
+            images: Vec::new(),
+            elapsed: Some(Duration::from_secs(2)),
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
+            user_row("go"),
+            work(tool("bash")),
+            user_row("steer"),
+            answer,
+        ]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(4),
+                main_width: px(900.),
+                open_work: false,
+                live: false,
+                expand_thinking: true,
+                open_turn_start: None,
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(1200.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(cx.debug_bounds("turn-fold-1").is_some(), "pre-steer row folds");
+        assert!(cx.debug_bounds("turn-fold-3").is_some(), "post-steer row folds");
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(cx.debug_bounds("activity-group-3-0").is_none());
+        assert!(
+            cx.debug_bounds("assistant-step-3-0").is_some(),
+            "the prose on a tool step stays outside the fold"
+        );
+    }
+
+    /// A live row whose only work straddles the fold — consecutive tool steps
+    /// that merge into one group still holding the live step — must not draw a
+    /// line. The card is on screen, so the line would hide nothing and its
+    /// click would only drop tail-follow.
+    #[gpui::test]
+    fn a_group_holding_the_live_step_draws_no_line(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let tool = |name: &str| ToolCall {
+            name: name.into(),
+            summary: name.into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: None,
+            output: None,
+            failed: false,
+            facts: Default::default(),
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![
+                Step {
+                    tools: vec![tool("read")],
+                    ..Step::default()
+                },
+                Step {
+                    tools: vec![tool("read")],
+                    ..Step::default()
+                },
+            ],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        }]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(1),
+                main_width: px(900.),
+                open_work: false,
+                live: true,
+                expand_thinking: false,
+                open_turn_start: Some(0),
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-0").is_none(),
+            "the group holding the live step is on screen, so there is no line"
+        );
+        assert!(cx.debug_bounds("activity-group-0-0").is_some());
+        assert!(cx.debug_bounds("activity-group-0-1").is_none());
+    }
+
+    /// Nothing behind the line means no line: the row's only work is the step
+    /// being written.
+    #[gpui::test]
+    fn a_live_row_with_work_only_on_its_last_step_draws_no_line(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![ChatMessage {
+            user: false,
+            summary: None,
+            steps: vec![
+                Step {
+                    text: "a word".into(),
+                    ..Step::default()
+                },
+                Step {
+                    thinking: "still reasoning".into(),
+                    ..Step::default()
+                },
+            ],
+            images: Vec::new(),
+            elapsed: None,
+            finished_at: None,
+            error: None,
+            aborted: false,
+            entry_ids: Vec::new(),
+        }]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(1),
+                main_width: px(900.),
+                open_work: false,
+                live: true,
+                expand_thinking: false,
+                open_turn_start: Some(0),
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(cx.debug_bounds("turn-fold-0").is_none());
+        assert!(cx.debug_bounds("thought-card-0-1").is_some());
+        assert!(cx.debug_bounds("assistant-step-0-0").is_some());
+    }
+
+    /// The row the run is writing folds its steps one at a time. Between two
+    /// provider messages `streaming` is already cleared while the run goes on
+    /// writing the same row; the turn clock still says so, so the row must
+    /// keep its fold instead of unfolding for a frame.
+    #[gpui::test]
+    fn a_row_between_two_provider_messages_keeps_its_fold(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
+            user_row("go"),
+            ChatMessage {
+                user: false,
+                summary: None,
+                steps: vec![
+                    Step {
+                        thinking: "first thought".into(),
+                        ..Step::default()
+                    },
+                    Step {
+                        thinking: "still reasoning".into(),
+                        ..Step::default()
+                    },
+                ],
+                images: Vec::new(),
+                elapsed: None,
+                finished_at: None,
+                error: None,
+                aborted: false,
+                entry_ids: Vec::new(),
+            },
+        ]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SelectTestView {
+                messages: messages.clone(),
+                state: state.clone(),
+                scroller: MessageScrollerState::new(2),
+                main_width: px(900.),
+                open_work: false,
+                // No streaming row: the gap between two provider messages.
+                live: false,
+                expand_thinking: false,
+                open_turn_start: Some(0),
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(900.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-1").is_some(),
+            "the row the run is writing keeps its fold line"
+        );
+        assert!(cx.debug_bounds("thought-card-1-0").is_none());
+        assert!(
+            cx.debug_bounds("thought-card-1-1").is_some(),
+            "the step being written stays in the timeline"
+        );
+    }
+
+    /// A steer splits one turn across two assistant rows. The row the run has
+    /// moved off is finished, so it folds while the next one is still
+    /// streaming — only the row being written stays open.
+    #[gpui::test]
+    fn a_steered_row_folds_while_the_next_row_still_streams(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| theme::install_test_theme(cx, theme::ThemeKey::ORBIT));
+        let tool = |name: &str| ToolCall {
+            name: name.into(),
+            summary: name.into(),
+            path: None,
+            added: 0,
+            removed: 0,
+            id: None,
+            args: None,
+            output: None,
+            failed: false,
+            facts: Default::default(),
+        };
+        let messages: Rc<RefCell<Vec<ChatMessage>>> = Rc::new(RefCell::new(vec![
+            user_row("go"),
+            ChatMessage {
+                user: false,
+                summary: None,
+                steps: vec![Step {
+                    tools: vec![tool("bash")],
+                    ..Step::default()
+                }],
+                images: Vec::new(),
+                elapsed: Some(Duration::from_secs(3)),
+                finished_at: None,
+                error: None,
+                aborted: false,
+                entry_ids: Vec::new(),
+            },
+            user_row("steer"),
+            ChatMessage {
+                user: false,
+                summary: None,
+                steps: vec![Step {
+                    text: "the answer".into(),
+                    tools: vec![tool("read")],
+                    ..Step::default()
+                }],
+                images: Vec::new(),
+                elapsed: None,
+                finished_at: None,
+                error: None,
+                aborted: false,
+                entry_ids: Vec::new(),
+            },
+        ]));
+        let state: TextSelectionState = Rc::new(RefCell::new(TextSelection::new()));
+
+        struct SteerStreamView {
+            messages: Rc<RefCell<Vec<ChatMessage>>>,
+            state: TextSelectionState,
+        }
+        impl gpui::Render for SteerStreamView {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let mut view = test_view(
+                    self.state.clone(),
+                    self.messages.clone(),
+                    MessageScrollerState::new(4),
+                );
+                // The steer opened a new turn and the run is writing its row.
+                // A real steer leaves the clock at the original prompt, so
+                // only the "a row before the turn's last one is finished" rule
+                // can fold the pre-steer row here.
+                view.open_turn_start = Some(0);
+                view.streaming.set(Some(3));
+                render_transcript(view, cx)
+            }
+        }
+        let view = cx.update(|_, cx| {
+            cx.new(|_| SteerStreamView {
+                messages: messages.clone(),
+                state: state.clone(),
+            })
+        });
+        cx.draw(
+            point(px(0.), px(0.)),
+            gpui::size(px(900.), px(1200.)),
+            |_, _| view.clone().into_any_element(),
+        );
+        assert!(
+            cx.debug_bounds("turn-fold-1").is_some(),
+            "the pre-steer row folds as soon as the run moves on"
+        );
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(
+            cx.debug_bounds("turn-fold-3").is_none(),
+            "the row being written has its one step in the open"
+        );
+        assert!(cx.debug_bounds("assistant-step-3-0").is_some());
+    }
+
     #[gpui::test]
     fn repeated_tools_with_short_thoughts_do_not_accumulate_bottom_space(
         cx: &mut gpui::TestAppContext,
@@ -4504,6 +5351,8 @@ mod tests {
                 main_width: px(1400.),
                 open_work: false,
                 live: true,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         let height = px(1100.);
@@ -4634,6 +5483,10 @@ mod tests {
                     main_width: px(900.),
                     open_work,
                     live: false,
+                    expand_thinking: true,
+                    // A running turn, so its one tool group is on screen
+                    // rather than folded behind Worked for.
+                    open_turn_start: Some(0),
                 })
             });
             cx.draw(
@@ -4749,6 +5602,8 @@ mod tests {
                 main_width: px(900.),
                 open_work: true,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         let paint = |cx: &mut gpui::VisualTestContext| {
@@ -4818,6 +5673,8 @@ mod tests {
                 main_width: px(900.),
                 open_work: false,
                 live: false,
+                expand_thinking: true,
+                open_turn_start: None,
             })
         });
         // The standalone test window only re-registers the panel's mouse
@@ -5122,15 +5979,15 @@ mod tests {
                     entry_ids: Vec::new(),
                 },
                 ]));
-            // The list paints the assistant row. The later user message is
-            // what makes that row earlier, so `fold_open` gates the tools.
+            // The list paints the assistant row. Nothing is running and the
+            // clock is closed, so its tools fold behind Worked for.
             let scroller = MessageScrollerState::new(1);
             (messages, scroller)
         };
 
         // `true` means the activity group painted its body — the only way a
         // tool card inside it exists at all. `fold_open` opens Worked for on
-        // the earlier row, which is what makes the pre-prose tools visible.
+        // the settled row, which is what makes its tool groups visible.
         let group_open = |cx: &mut gpui::VisualTestContext,
                           mode: AgentCallDisplay,
                           live: bool,

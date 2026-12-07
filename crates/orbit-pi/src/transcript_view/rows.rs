@@ -191,6 +191,23 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
     // Devicons resolve once per frame: every file row in the list shares the
     // same Nerd Fonts family (or falls back to extension badges).
     let nerd = nerd_font_family(cx);
+    // Frame constants for the fold rule. A run writes into one row at a time,
+    // so these two scans decide the whole frame rather than one row at a time
+    // (a long transcript paid for them on every rendered row).
+    let row_count = messages.borrow().len();
+    let run_in_flight = awaiting_reply.get()
+        || streaming.get().is_some()
+        || turn_started.get().is_some();
+    let last_user = if run_in_flight && open_turn_start.is_none() {
+        messages.borrow().iter().rposition(|message| message.user)
+    } else {
+        None
+    };
+    let last_assistant = messages
+        .borrow()
+        .iter()
+        .rposition(|message| message.is_assistant());
+    let fold_start = open_turn_start.or(last_user);
     let list_el = list(view.scroller.list_state(), move |ix, _window, cx| {
         let live = streaming.get() == Some(ix);
         // The card can appear while a turn is still streaming. Its Copy
@@ -205,12 +222,25 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
             .get()
             .or_else(|| stream_started.get())
             .map(|started| started.elapsed());
+        // A steer splits one turn across rows. Only the turn's last assistant
+        // row is still being written, so every row before it is finished and
+        // folds — keyed to the turn clock, not to `streaming`, which clears
+        // between two provider messages and would flash the row back open.
+        let settled = assistant_row_is_settled(ix, live, fold_start)
+            || (!live && open_turn_start.is_some() && last_assistant != Some(ix));
+        // The run keeps writing its last row between two provider messages,
+        // where `streaming` is already `None`: `live` lags, the clock does
+        // not. Everything that must stay steady across that gap keys off this
+        // rather than `live` — the fold, the turn clock the fold line shows,
+        // the reasoning card's state and the prose's collapsed/unterminated
+        // handling — so the row does not flicker once per provider request.
+        let writing = live || (!settled && open_turn_start.is_some());
         // The "Working for…" clock measures the whole turn, so it must not
         // share the rate's clock: `turn_start` re-arms on every provider
         // request inside an agentic turn (once per tool-call step), which
         // restarted the timer mid-run (#59). `stream_started` is armed once
         // per turn and matches the settled `worked_for` duration.
-        let live_elapsed = if live {
+        let live_elapsed = if writing {
             stream_started.get().map(|started| started.elapsed())
         } else {
             None
@@ -225,15 +255,10 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
             None
         };
         let fold_open = expanded_turns.borrow().contains(&ix);
-        let earlier = {
-            let borrowed = messages.borrow();
-            assistant_row_is_earlier(ix, live, &borrowed, open_turn_start)
-        };
         let copied_now = copied
             .borrow()
             .get(&ix)
             .is_some_and(|at| at.elapsed() < COPY_FEEDBACK);
-        let row_count = messages.borrow().len();
         // The list's tail slot (ix == row_count) is the end-of-task
         // changed-files summary — pinned after the last message, in the
         // same centered column as every other row.
@@ -346,7 +371,8 @@ pub(crate) fn render_transcript(view: TranscriptView, cx: &gpui::App) -> impl In
                 agent_calls,
                 expand_thinking,
                 live,
-                earlier,
+                writing,
+                settled,
                 live_elapsed,
                 live_tps,
                 fold_open,
@@ -961,17 +987,46 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
         .items_start()
         .gap(DynamicSpacing::Base08.px(&theme));
 
-    // The latest row keeps every thought and tool group in step order.
-    // An earlier row with tools before its first prose draws one Worked for
-    // line, then hides that region — thoughts and tools together. The first
-    // prose, the thought on that step, and later tools stay outside.
-    let spoken = first_spoken_step(&message.steps).unwrap_or(message.steps.len());
-    let fold_work = paint.earlier && has_pre_answer_tools(&message.steps);
-    if fold_work {
+    // A row folds everything it did into one line: every tool group and every
+    // step's reasoning, in step order, behind `Worked for 5m 19s` (or
+    // `Thought for 12s` when the turn only reasoned). Prose stays outside in
+    // its own order.
+    //
+    // The row still running folds the same way, one step behind: the work of
+    // the step the run has moved past goes behind the line at once, so a long
+    // turn never stacks finished thoughts and tool groups above the answer it
+    // is writing. Only the step being written stays in the timeline.
+    let folded_upto = if paint.writing {
+        message.steps.len().saturating_sub(1)
+    } else if paint.settled {
+        // A row the run has moved off — a finished turn, or the row a steer
+        // left behind while the next one writes — has nothing left to show.
+        message.steps.len()
+    } else {
+        0
+    };
+    // What the closed line really hides, group by group: a thought below the
+    // fold, or a tool group that ends at or before it. A group straddling the
+    // fold stays on screen, so it cannot be what the line is standing for —
+    // otherwise the line hides nothing and clicking it drops tail-follow for
+    // no visible change.
+    let hidden = hidden_work(&message.steps, folded_upto);
+    let worked = hidden.tools;
+    // Folded and closed: the row's work is behind the line above. Opening the
+    // fold puts every thought and tool group back in step order.
+    let work_hidden = hidden.any && !paint.fold_open;
+    // A step is behind the line when it is folded and the run has finished
+    // writing it. A tool group is hidden once the whole group is past that
+    // point, so the group holding the live step stays.
+    let step_hidden = |step_ix: usize| work_hidden && step_ix < folded_upto;
+    let group_hidden = |group_end: usize| work_hidden && group_end <= folded_upto;
+    if hidden.any {
         content = content.child(render_turn_fold(
             ix,
             paint.fold_open,
-            message.elapsed,
+            // Live rows count up like the footer's own clock.
+            paint.live_elapsed.or(message.elapsed),
+            worked,
             theme,
             paint.expanded_turns.clone(),
             paint.scroller.clone(),
@@ -980,15 +1035,12 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
     let mut covered_until = 0usize;
 
     for (step_ix, step) in message.steps.iter().enumerate() {
-        // Skip before the tool-group branch so a hidden step does not move
-        // `covered_until`. A turn that never speaks treats every step as work.
-        if fold_work && !paint.fold_open && step_ix < spoken {
-            continue;
-        }
-        if !step.thinking.is_empty() {
+        // Folded, a step's reasoning goes behind the one line above; the
+        // prose below still paints.
+        if !step.thinking.is_empty() && !step_hidden(step_ix) {
             let duration = step_thinking_duration(&message.steps, step_ix);
             let thinking_live =
-                thinking_is_live(paint.live, step_ix + 1 == message.steps.len(), step);
+                thinking_is_live(paint.writing, step_ix + 1 == message.steps.len(), step);
             content = content.child(render_thinking_body(
                 &step.thinking,
                 thinking_live,
@@ -1006,29 +1058,35 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
 
         if !step.tools.is_empty() && step_ix >= covered_until {
             let group_end = tool_group_end(&message.steps, step_ix);
+            // `covered_until` advances even for a hidden group, so the rest
+            // of this group's steps do not draw a second card.
             covered_until = group_end;
-            let group_live = activity_group_is_live(paint.live, group_end, &message.steps);
-            let open = paint
-                .expanded_activities
-                .borrow()
-                .get(&(ix, step_ix))
-                .copied()
-                .unwrap_or_else(|| paint.agent_calls.open_by_default(group_live));
-            content = content.child(render_activity_group(
-                ix,
-                step_ix..group_end,
-                &message.steps,
-                open,
-                group_live,
-                theme,
-                paint.nerd.as_ref(),
-                paint.agent_calls,
-                paint.expanded_activities.clone(),
-                paint.expanded_tools.clone(),
-                paint.copied_sections.clone(),
-                paint.expanded_sections.clone(),
-                paint.scroller.clone(),
-            ));
+            // Only the group is hidden. A step can carry prose and a tool
+            // call together, and that sentence belongs to the answer.
+            if !group_hidden(group_end) {
+                let group_live = activity_group_is_live(paint.live, group_end, &message.steps);
+                let open = paint
+                    .expanded_activities
+                    .borrow()
+                    .get(&(ix, step_ix))
+                    .copied()
+                    .unwrap_or_else(|| paint.agent_calls.open_by_default(group_live));
+                content = content.child(render_activity_group(
+                    ix,
+                    step_ix..group_end,
+                    &message.steps,
+                    open,
+                    group_live,
+                    theme,
+                    paint.nerd.as_ref(),
+                    paint.agent_calls,
+                    paint.expanded_activities.clone(),
+                    paint.expanded_tools.clone(),
+                    paint.copied_sections.clone(),
+                    paint.expanded_sections.clone(),
+                    paint.scroller.clone(),
+                ));
+            }
         }
 
         if !step.text.is_empty() {
@@ -1049,8 +1107,8 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
                         theme.output_prose,
                         paint.copied_sections.clone(),
                         paint.expanded_blocks.clone(),
-                        !paint.live,
-                        !paint.live,
+                        !paint.writing,
+                        !paint.writing,
                         Headings::Capped,
                         paint.scroller.clone(),
                         Some(paint.table_breakout),
@@ -1087,7 +1145,7 @@ pub(crate) fn render_assistant(message: &ChatMessage, paint: &RowPaint) -> impl 
         .items_start()
         .child(content);
 
-    if !paint.live && !paint.suppress_footer && !message.text().is_empty() {
+    if !paint.writing && !paint.suppress_footer && !message.text().is_empty() {
         row = row.child(render_message_footer(
             message.text(),
             ix,
@@ -1123,47 +1181,49 @@ pub(crate) fn tool_group_end(steps: &[Step], start: usize) -> usize {
     end
 }
 
-/// Index of the first step that has spoken. Whitespace does not count.
-pub(crate) fn first_spoken_step(steps: &[Step]) -> Option<usize> {
-    steps.iter().position(|step| !step.text.trim().is_empty())
-}
-
-/// A tool group sits before the first answer when it ends at or before that
-/// step. A turn that never speaks treats every tool group as pre-answer.
-#[cfg(test)]
-pub(crate) fn group_is_before_answer(steps: &[Step], group_end: usize) -> bool {
-    match first_spoken_step(steps) {
-        Some(answer) => group_end <= answer,
-        None => true,
-    }
-}
-
-/// An assistant row folds its pre-prose work when a later user message has
-/// closed it and it is not part of the turn still in progress.
+/// Whether the turn that produced this row has ended: the row is not
+/// streaming, and the open turn's clock (if any) starts after it. `None`
+/// means the clock is closed — a finished turn, or a reloaded session.
 ///
-/// A streaming row never folds. While a turn is open, rows at or after
-/// `open_turn_start` stay visible, so a steer inside that turn does not hide
-/// the work the reader is watching. `None` means the clock is closed: every
-/// user row is a boundary, which is also how a reloaded session reads.
-pub(crate) fn assistant_row_is_earlier(
-    ix: usize,
-    live: bool,
-    messages: &[ChatMessage],
-    open_turn_start: Option<usize>,
-) -> bool {
-    if live || open_turn_start.is_some_and(|start| ix >= start) {
-        return false;
-    }
-    messages
-        .get(ix + 1..)
-        .is_some_and(|rest| rest.iter().any(|message| message.user))
+/// A steer splits one turn across rows without reopening the clock, so the
+/// caller folds the rows before the turn's last assistant row on top of this
+/// (`render_assistant`).
+pub(crate) fn assistant_row_is_settled(ix: usize, live: bool, open_turn_start: Option<usize>) -> bool {
+    !live && !open_turn_start.is_some_and(|start| ix >= start)
 }
 
-/// Pre-prose tools are what the Worked-for fold hides. Thinking does not
-/// count, and tools on the step that first speaks do not either.
-pub(crate) fn has_pre_answer_tools(steps: &[Step]) -> bool {
-    let end = first_spoken_step(steps).unwrap_or(steps.len());
-    steps[..end].iter().any(|step| !step.tools.is_empty())
+/// What a fold line standing at `folded_upto` actually takes off the screen:
+/// a thought on any step below it, and a tool group that ends at or before
+/// it. A group straddling the fold keeps its card, so it does not count.
+/// `tools` is what makes the line read "Worked" instead of "Thought".
+pub(crate) struct HiddenWork {
+    pub(crate) any: bool,
+    pub(crate) tools: bool,
+}
+
+pub(crate) fn hidden_work(steps: &[Step], folded_upto: usize) -> HiddenWork {
+    let mut hidden = HiddenWork {
+        any: false,
+        tools: false,
+    };
+    let mut probe = 0usize;
+    for (step_ix, step) in steps.iter().enumerate() {
+        if step_ix >= folded_upto {
+            break;
+        }
+        if !step.thinking.is_empty() {
+            hidden.any = true;
+        }
+        if !step.tools.is_empty() && step_ix >= probe {
+            let group_end = tool_group_end(steps, step_ix);
+            probe = group_end;
+            if group_end <= folded_upto {
+                hidden.any = true;
+                hidden.tools = true;
+            }
+        }
+    }
+    hidden
 }
 
 /// Whether an activity group is the one still streaming: the row must be

@@ -395,13 +395,22 @@ pub(crate) fn format_time(millis: i64) -> Option<String> {
         .map(|dt| dt.with_timezone(&chrono::Local).format("%H:%M").to_string())
 }
 
-pub(crate) fn fold_label(elapsed: Option<Duration>) -> String {
-    match elapsed {
-        Some(duration) => tr!(
+/// The fold line's label. A turn that ran tools "worked"; one that only
+/// reasoned "thought".
+pub(crate) fn fold_label(elapsed: Option<Duration>, worked: bool) -> String {
+    let duration = elapsed.map(format_duration);
+    match (worked, duration) {
+        (true, Some(duration)) => tr!(
             "transcript_view.worked_for",
-            duration = format_duration(duration)
+            duration = duration
         ),
-        None => tr!("transcript.worked"),
+        (true, None) => tr!("transcript.worked"),
+        (false, Some(duration)) => format!(
+            "{} {}",
+            tr!("transcript.thought"),
+            tr!("transcript.for_duration", duration = duration)
+        ),
+        (false, None) => tr!("transcript.thought"),
     }
 }
 
@@ -449,61 +458,72 @@ pub(crate) fn spoken_unit(count: u64, kind: &str) -> String {
     format!("{} {}", count, word)
 }
 
+/// The Worked-for row: one flat line above the turn's content, the same shape
+/// as a collapsed Thought row — muted label, chevron only on hover, no rules
+/// or fill, and the same 12px inset so the two fold lines line up. The row
+/// spans the column so a click anywhere on the line opens the work it hides.
+/// `worked` picks the label: a turn that ran tools worked, one that only
+/// reasoned thought.
 pub(crate) fn render_turn_fold(
     ix: usize,
     expanded: bool,
     elapsed: Option<Duration>,
+    worked: bool,
     theme: Theme,
     expanded_turns: Rc<RefCell<HashSet<usize>>>,
     scroller: MessageScrollerState,
 ) -> impl IntoElement {
-    let label = fold_label(elapsed);
+    let label = fold_label(elapsed, worked);
     div()
         .debug_selector(move || format!("turn-fold-{ix}"))
+        .id(ElementId::NamedInteger("turn-fold".into(), ix as u64))
+        .group(BUTTON_GROUP)
         .w_full()
-        .h(DynamicSpacing::Base24.px(&theme))
+        .min_w_0()
+        .px(DynamicSpacing::Base12.px(&theme))
+        .py(DynamicSpacing::Base04.px(&theme))
         .flex()
         .items_center()
         .gap(DynamicSpacing::Base08.px(&theme))
+        .cursor_pointer()
+        .text_color(theme.text_muted)
+        .hover(|style| style.text_color(theme.text_primary))
         .child(
-            div()
-                .h(BORDER_WIDTH)
-                .flex_1()
-                .bg(conversation::hairline(&theme)),
-        )
-        .child(
-            button_frame(
-                div().id(ElementId::NamedInteger("turn-fold".into(), ix as u64)),
-                &theme,
-                ButtonSize::Default,
-            )
-            .group(BUTTON_GROUP)
-            .cursor_pointer()
-            .font_weight(weight::strong())
-            .text_color(theme.text_muted)
-            .hover(|style| style.text_color(theme.text_secondary))
-            .child(label)
-            .child(glyph(
-                if expanded {
-                    "icons/chevron-down.svg"
-                } else {
-                    "icons/chevron-right.svg"
-                },
-                IconSize::XSmall.px(&theme),
-                theme.text_muted,
-            ))
-            .on_click(move |_, _, cx| {
-                toggle_index(&expanded_turns, ix);
-                scroller.remeasure_toggle(ix);
-                cx.refresh_windows();
-            }),
+            Role::Body
+                .of(&theme)
+                // The selector carries the verb, so a paint test can pin which
+                // label a row chose (the text itself is not selectable).
+                .apply(div().flex_none().debug_selector(move || {
+                    format!(
+                        "turn-fold-label-{ix}-{}",
+                        if worked { "worked" } else { "thought" }
+                    )
+                }))
+                .child(label),
         )
         .child(
             div()
-                .h(BORDER_WIDTH)
-                .flex_1()
-                .bg(conversation::hairline(&theme)),
+                .flex_none()
+                .opacity(0.)
+                .group_hover(BUTTON_GROUP, |style| style.opacity(1.))
+                .child(glyph(
+                    if expanded {
+                        "icons/chevron-down.svg"
+                    } else {
+                        "icons/chevron-right.svg"
+                    },
+                    IconSize::XSmall.px(&theme),
+                    theme.text_muted,
+                )),
         )
+        // A flex row puts the click target on the children; the spacer makes
+        // the empty part of the line part of the row.
+        .child(div().flex_1().min_w_0())
+        .on_click(move |_, _, cx| {
+            toggle_index(&expanded_turns, ix);
+            scroller.remeasure_toggle(ix);
+            cx.refresh_windows();
+        })
 }
 
 pub(crate) fn working_wave_dots(theme: Theme, elapsed_ms: u128) -> impl IntoElement {

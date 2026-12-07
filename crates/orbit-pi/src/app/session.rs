@@ -2780,6 +2780,10 @@ impl OrbitApp {
         self.transcript = parked.transcript;
         self.transcript.present_deferred();
         self.turns = parked.turns;
+        // The adopted transcript decides folding from this clock; a parked
+        // run that settled in the background closed it already.
+        self.transcript
+            .set_open_turn_start(self.turns.open_start());
         self.busy = parked.busy;
         self.execution = parked.execution;
         self.prompt_in_flight = self.execution.prompt_id.clone();
@@ -3317,6 +3321,8 @@ impl OrbitApp {
             self.transcript = parked.transcript;
             self.transcript.present_deferred();
             self.turns = parked.turns;
+            self.transcript
+                .set_open_turn_start(self.turns.open_start());
             self.busy = parked.busy;
             self.execution = parked.execution;
             self.prompt_in_flight = self.execution.prompt_id.clone();
@@ -5797,20 +5803,35 @@ mod finish_turn_fold_tests {
         };
         paint(cx);
         paint(cx);
-        assert!(
-            cx.debug_bounds("turn-fold-1").is_none(),
-            "a steer leaves the open turn unfolded"
-        );
-        assert!(cx.debug_bounds("activity-group-1-0").is_some());
+        // The run has finished the first step and is still on the answer, so
+        // that step is already behind the line.
+        assert!(cx.debug_bounds("turn-fold-1").is_some());
+        assert!(cx.debug_bounds("activity-group-1-0").is_none());
+        assert!(cx.debug_bounds("thought-card-1-1").is_some());
+        let open_height = cx
+            .debug_bounds("transcript-row-1")
+            .expect("open-turn row")
+            .size
+            .height;
         cx.update(|_, cx| {
             app.update(cx, |app, cx| app.finish_turn(cx));
         });
         paint(cx);
         paint(cx);
+        let folded_height = cx
+            .debug_bounds("transcript-row-1")
+            .expect("folded row")
+            .size
+            .height;
         assert!(
-            cx.debug_bounds("turn-fold-1").is_some(),
-            "finish_turn folds the row the steer had kept open"
+            cx.debug_bounds("thought-card-1-1").is_none(),
+            "finish_turn folds the step the run was still writing"
         );
+        assert!(
+            folded_height < open_height,
+            "finish_turn remeasures the folded row, {folded_height:?} vs {open_height:?}"
+        );
+        assert!(cx.debug_bounds("turn-fold-1").is_some());
         assert!(cx.debug_bounds("activity-group-1-0").is_none());
         assert!(cx.debug_bounds("assistant-step-1-1").is_some());
         let steer = cx.debug_bounds("transcript-row-2").expect("steer");

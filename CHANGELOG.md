@@ -40,16 +40,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `display: false` context stays hidden. A notice raised while a reply is
   running waits and appears just before your next message.
 
-- **Reasoning stays in the transcript.** A thinking step streams open, then
-  collapses to one line that can be opened again. Turning Settings →
-  Behavior → Expand thinking off keeps streaming thoughts on that one line.
-  The latest assistant row keeps those cards in step order and does not draw
-  Worked for, including just after it finishes and while a steer is still
-  part of that turn. Once a later prompt has closed the row, the thoughts and
-  tools from before its first prose fold into Worked for. The prose and the
-  thought on that step stay outside. With no elapsed time the line still
-  reads Worked. Scrolling up inside a card leaves it there instead of jumping
-  back to the newest line.
+- **Reasoning stays in the transcript.** A thinking step is one muted line
+  showing its newest line of reasoning while it streams, then settles to a
+  collapsed card that can be opened again. Turning Settings → Behavior →
+  Expand thinking on opens that card while the step streams instead.
+  Scrolling up inside a card leaves it there instead of jumping back to the
+  newest line.
+
+- **A finished turn is one line plus what it said.** Every tool group and
+  every step's reasoning folds behind a single line at the top of the row,
+  and the line names what it hides: *Worked for 5m 19s* when a tool group is
+  behind it, *Thought for 12s* when only reasoning is — so nine reasoning
+  steps do not become nine rows. A turn still
+  running folds the same way one step behind — the work of every step it has
+  moved past is behind the line and only the step it is writing stays in the
+  timeline, so a long turn no longer stacks finished thoughts above the
+  answer it is writing. Prose keeps its own order outside the fold. The fold
+  is decided by the turn, not by the next prompt — a run that ends collapses
+  at once, and a steer inside a running turn folds the row it split off as
+  soon as the run moves on to the next one. Opening the line puts every
+  thought and tool group back in place, and that choice lasts for this loaded
+  transcript. With no elapsed time the labels read *Worked* and *Thought*.
 
 - **Compact works on a session with no process.** The context card's Compact
   button used to disappear on a cold session ("without a process there is
