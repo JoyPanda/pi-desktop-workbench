@@ -25,14 +25,28 @@ Use the same saved conversation, window width, font and zoom on both platforms.
 After generation stops, scroll upward through history, revisit the same region,
 then enter a long reply containing code or tables. Keep these captures separate.
 Move enough to collect at least 120 list paints for an ordinary sample batch.
-The logger emits `[orbit:scroll]` after 120 samples, or immediately when a sample
-takes at least 50 ms. A short final batch without a slow sample is not emitted.
+The background logger emits `[orbit:scroll]` after 120 received samples, when it
+receives a sample taking at least 50 ms, or after one second without a new sample.
+A short final batch is therefore emitted after scrolling stops (allow a second
+before quitting). Delivery can be delayed by a slow output destination.
 Samples include all transcript list paints, not only wheel-triggered frames;
-multiple windows on the same UI thread share the batch.
+all measured windows in the process share the worker and its batch.
 
-- `cpu_ms_p50`, `cpu_ms_p95`, `cpu_ms_max`, `over_50ms`: list prepaint plus
+The UI uses a nonblocking, 256-sample queue. Aggregation, formatting and stderr
+writes run on the worker. If output stalls and the queue fills, new samples are
+dropped rather than making the UI wait. `dropped_samples` reports losses since
+the preceding output attempt; it is not specific to the printed batch. Any
+nonzero loss means the percentiles may be biased, so repeat with a faster output
+destination. An output error stops the worker; restart after fixing the output
+destination. The app does not wait for logs at shutdown, so pending samples may
+be lost on exit.
+
+- `cpu_ms_p50`, `cpu_ms_p95`, `cpu_ms_p99`, `cpu_ms_max`, `over_50ms`: list prepaint plus
   paint-preparation duration. These exclude other UI, input queue latency,
   GPU execution, presentation and log output itself.
+  Percentiles use nearest rank on each received batch; a single-sample batch
+  has the same value for every percentile. Do not average batch percentiles
+  into a session percentile.
 - `prepaint_ms_sum`: list layout/prepaint, including platform text shaping
   on cache misses, overdraw measurement and row construction.
 - `paint_ms_sum`: list CPU paint preparation, including uncached glyph work.

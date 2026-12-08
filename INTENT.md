@@ -603,7 +603,10 @@ data budget; oversized bodies bypass retention without evicting hot bodies.
 `ORBIT_SCROLL_TIMING=1` enables release-capable list CPU diagnostics (layout /
 prepaint, paint preparation, row construction and parse-cache activity). These
 measure the real platform text path but exclude GPU execution and presentation;
-see `docs/transcript-scroll-performance.md`. Cross-frame text layout retention
+samples are handed off through a bounded nonblocking queue to a background
+writer, with P50/P95/P99, maximum CPU time and dropped-sample counts. Partial
+batches flush after one second idle; output errors stop the diagnostic worker.
+See `docs/transcript-scroll-performance.md`. Cross-frame text layout retention
 and block-level virtualization remain follow-up work.
 
 The sidebar row keeps the title, the optional first-message summary, the

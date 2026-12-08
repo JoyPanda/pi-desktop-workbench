@@ -230,6 +230,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Scroll diagnostics no longer write on the paint thread.** Timing samples
+  use a bounded nonblocking queue and are aggregated and written in the
+  background. Logs now include P99 and dropped-sample counts, and a partial
+  batch is emitted after one second of idle time.
+
 - **History scrolling keeps recently parsed Markdown.** The parse cache now
   evicts the least recently used bodies under a 64-entry / 8 MiB estimated-data
   budget instead of clearing everything when full. Oversized bodies bypass

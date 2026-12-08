@@ -1,10 +1,6 @@
 //! Opt-in CPU timings for the real transcript list, including its platform
 //! text layout. These do not measure GPU submission or display presentation.
-use std::{
-    cell::RefCell,
-    sync::OnceLock,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, sync::OnceLock, time::Instant};
 
 use gpui::{
     App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
@@ -16,21 +12,10 @@ fn enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var("ORBIT_SCROLL_TIMING").is_ok_and(|value| value == "1"))
 }
 
-#[derive(Default)]
-struct Metrics {
-    rows: usize,
-    hits: usize,
-    misses: usize,
-    bytes: usize,
-    build: Duration,
-    parse: Duration,
-    prepaint: Duration,
-    paint: Duration,
-}
+use super::perf_output::{self, Metrics};
 
 thread_local! {
     static ACTIVE: RefCell<Option<Metrics>> = const { RefCell::new(None) };
-    static BATCH: RefCell<Vec<Metrics>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) struct Span(Option<(Instant, Option<usize>)>);
@@ -81,6 +66,7 @@ pub(super) fn cache_hit() {
 
 pub(super) fn measure_list(list: List) -> gpui::AnyElement {
     if enabled() {
+        perf_output::prepare();
         TimedList(list).into_any_element()
     } else {
         list.into_any_element()
@@ -147,30 +133,6 @@ impl Element for TimedList {
         self.0
             .paint(id, inspector, bounds, layout, &mut prepaint.0, window, cx);
         prepaint.1.paint = start.elapsed();
-        report(std::mem::take(&mut prepaint.1));
+        perf_output::report(std::mem::take(&mut prepaint.1));
     }
-}
-
-fn report(metrics: Metrics) {
-    BATCH.with(|batch| {
-        let mut batch = batch.borrow_mut();
-        let slow = metrics.prepaint + metrics.paint >= Duration::from_millis(50);
-        batch.push(metrics);
-        // Bound both memory and logging cost. Flush a slow frame immediately
-        // so even a single hitch followed by no further input is observable.
-        if batch.len() < 120 && !slow { return; }
-        let mut times: Vec<_> = batch.iter().map(|m| m.prepaint + m.paint).collect();
-        times.sort_unstable();
-        let ms = |d: Duration| d.as_secs_f64() * 1000.;
-        eprintln!(
-            "[orbit:scroll] samples={} cpu_ms_p50={:.2} cpu_ms_p95={:.2} cpu_ms_max={:.2} over_50ms={} prepaint_ms_sum={:.2} paint_ms_sum={:.2} build_ms_sum={:.2} parse_ms_sum={:.2} rows={} cache_hits={} cache_misses={} parsed_bytes={}",
-            times.len(), ms(times[(times.len() - 1) / 2]), ms(times[(times.len() - 1) * 95 / 100]),
-            ms(times[times.len() - 1]), times.iter().filter(|t| **t >= Duration::from_millis(50)).count(),
-            ms(batch.iter().map(|m| m.prepaint).sum()), ms(batch.iter().map(|m| m.paint).sum()),
-            ms(batch.iter().map(|m| m.build).sum()), ms(batch.iter().map(|m| m.parse).sum()),
-            batch.iter().map(|m| m.rows).sum::<usize>(), batch.iter().map(|m| m.hits).sum::<usize>(),
-            batch.iter().map(|m| m.misses).sum::<usize>(), batch.iter().map(|m| m.bytes).sum::<usize>(),
-        );
-        batch.clear();
-    });
 }

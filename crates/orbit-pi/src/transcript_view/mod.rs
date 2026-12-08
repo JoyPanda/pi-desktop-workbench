@@ -26,6 +26,7 @@ mod thinking;
 mod prose;
 mod parse_cache;
 mod perf;
+mod perf_output;
 mod code;
 mod tool_card;
 mod rows;
