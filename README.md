@@ -190,7 +190,7 @@ issue before starting.
 | Parallel sessions | Sessions | Run multiple agents / sessions side by side. | Planned | — |
 | Explorer gaps | Explorer | Quick-open, sticky scroll, and directory folding in the file tree. | Planned — expand/collapse, filter, hidden toggle, and git badges ship today | — |
 | Conversation fork | Sessions | Branch a conversation at an assistant reply. | Shipped — the reply footer keeps history through that message and titles the copy `(N) original`; rewind is still open | — |
-| Scroll-perf measurement | Performance | Opt-in transcript list CPU timings and Markdown cache counters in release builds. GPU/presentation timing remains separate. | Available | [Guide](docs/transcript-scroll-performance.md) |
+| Scroll-perf measurement | Performance | Opt-in list elapsed timings, frame-budget counters and timestamped long-sample stage details in release builds. GPU/presentation timing remains separate. | Available | [Guide](docs/transcript-scroll-performance.md) |
 | Zed token migration | Design | Move the remaining surfaces (settings, pickers, command palette, modals, transcript chrome, sidebar rows) onto the Zed design tokens. | In progress — settings, usage, sidebar, transcript chrome, palette, pickers, modals, Explorer, Git panel, and terminal are on the tokens; the composer is the last major surface | — |
 
 ### Contributor checklist

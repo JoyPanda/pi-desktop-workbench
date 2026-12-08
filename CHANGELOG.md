@@ -9,8 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Individual scroll-spike diagnostics.** Timing logs now count samples above
+  8.3 and 16.7 ms and report per-stage durations and monotonic start timestamps
+  for each received sample above 16.7 ms. A clock anchor helps correlate these
+  with macOS traces. Aggregate `cpu_ms_*` fields are renamed `elapsed_ms_*` to
+  clarify that the measurements include descheduling, not just CPU execution.
+
 - **Transcript scroll diagnostics.** `ORBIT_SCROLL_TIMING=1` enables opt-in
-  list CPU timings and Markdown-cache counters in release builds. Logs contain
+  list elapsed timings and Markdown-cache counters in release builds. Logs contain
   no conversation text. These timings exclude GPU execution and presentation;
   see [the measurement guide](docs/transcript-scroll-performance.md).
 

@@ -600,12 +600,16 @@ rebuilt only when the message list changes, and debug builds log one local
 
 Transcript Markdown parses use a 64-entry LRU with an 8 MiB estimated retained
 data budget; oversized bodies bypass retention without evicting hot bodies.
-`ORBIT_SCROLL_TIMING=1` enables release-capable list CPU diagnostics (layout /
+`ORBIT_SCROLL_TIMING=1` enables release-capable list elapsed-time diagnostics (layout /
 prepaint, paint preparation, row construction and parse-cache activity). These
 measure the real platform text path but exclude GPU execution and presentation;
 samples are handed off through a bounded nonblocking queue to a background
-writer, with P50/P95/P99, maximum CPU time and dropped-sample counts. Partial
+writer, with P50/P95/P99, maximum elapsed time and dropped-sample counts. Partial
 batches flush after one second idle; output errors stop the diagnostic worker.
+Batch counters track samples above 8.3/16.7 ms. Samples above 16.7 ms also emit
+paired stage timings and monotonic start timestamps, with an approximate wall
+clock anchor for trace alignment. Durations include descheduling within the
+measured calls; they are not thread CPU time or whole-frame latency.
 See `docs/transcript-scroll-performance.md`. Cross-frame text layout retention
 and block-level virtualization remain follow-up work.
 

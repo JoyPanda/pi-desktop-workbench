@@ -1,5 +1,5 @@
-//! Opt-in CPU timings for the real transcript list, including its platform
-//! text layout. These do not measure GPU submission or display presentation.
+//! Opt-in elapsed timings for the real transcript list, including its platform
+//! text layout. Includes time descheduled; excludes GPU submission/presentation.
 use std::{cell::RefCell, sync::OnceLock, time::Instant};
 
 use gpui::{
@@ -117,6 +117,7 @@ impl Element for TimedList {
             .with(|active| active.borrow_mut().take())
             .unwrap_or_default();
         metrics.prepaint = start.elapsed();
+        metrics.prepaint_start = perf_output::timestamp(start);
         (state, metrics)
     }
     fn paint(
@@ -133,6 +134,7 @@ impl Element for TimedList {
         self.0
             .paint(id, inspector, bounds, layout, &mut prepaint.0, window, cx);
         prepaint.1.paint = start.elapsed();
+        prepaint.1.paint_start = perf_output::timestamp(start);
         perf_output::report(std::mem::take(&mut prepaint.1));
     }
 }

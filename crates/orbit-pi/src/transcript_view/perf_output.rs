@@ -7,16 +7,34 @@ use std::{
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
         Arc, OnceLock,
     },
-    time::Duration,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const QUEUE_CAPACITY: usize = 256;
 const BATCH_SIZE: usize = 120;
 const IDLE_FLUSH: Duration = Duration::from_secs(1);
 const SLOW: Duration = Duration::from_millis(50);
+const BUDGET_120HZ: Duration = Duration::from_micros(8_300);
+const BUDGET_60HZ: Duration = Duration::from_micros(16_700);
+
+struct Clock {
+    origin: Instant,
+    unix_ms: Option<u128>,
+}
+
+static CLOCK: OnceLock<Clock> = OnceLock::new();
+
+/// Capture on the UI thread, not when the worker eventually writes the sample.
+pub(super) fn timestamp(at: Instant) -> Duration {
+    CLOCK.get().map_or(Duration::ZERO, |clock| {
+        at.saturating_duration_since(clock.origin)
+    })
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Metrics {
+    pub prepaint_start: Duration,
+    pub paint_start: Duration,
     pub rows: usize,
     pub hits: usize,
     pub misses: usize,
@@ -28,7 +46,7 @@ pub(super) struct Metrics {
 }
 
 impl Metrics {
-    fn cpu(&self) -> Duration {
+    fn elapsed(&self) -> Duration {
         self.prepaint + self.paint
     }
 }
@@ -54,6 +72,13 @@ static REPORTER: OnceLock<Reporter> = OnceLock::new();
 /// Initialize before list painting, and only when diagnostics are enabled.
 pub(super) fn prepare() {
     REPORTER.get_or_init(|| {
+        let clock = CLOCK.get_or_init(|| Clock {
+            origin: Instant::now(),
+            unix_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_millis()),
+        });
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let dropped = Arc::new(AtomicU64::new(0));
         let worker_dropped = dropped.clone();
@@ -62,7 +87,22 @@ pub(super) fn prepare() {
         // Output failure exits the worker and disconnects the receiver, so
         // future UI submissions fail immediately. No retry or UI error output.
         std::thread::spawn(move || {
-            collect(receiver, &worker_dropped, &mut io::stderr(), IDLE_FLUSH)
+            let mut writer = io::stderr();
+            // Approximate wall-clock anchor for aligning the relative timestamps
+            // with a profiler recording. Frame durations use Instant only.
+            match clock.unix_ms {
+                Some(unix_ms) => writeln!(
+                    writer,
+                    "[orbit:scroll-clock] pid={} origin_unix_ms={unix_ms}",
+                    std::process::id()
+                )?,
+                None => writeln!(
+                    writer,
+                    "[orbit:scroll-clock] pid={} origin_unix_ms=unavailable",
+                    std::process::id()
+                )?,
+            }
+            collect(receiver, &worker_dropped, &mut writer, IDLE_FLUSH)
         });
         Reporter { sender, dropped }
     });
@@ -84,7 +124,10 @@ fn collect(
     loop {
         match receiver.recv_timeout(idle) {
             Ok(metrics) => {
-                let slow = metrics.cpu() >= SLOW;
+                // Keep the 120-sample batch intact for moderate spikes, while
+                // emitting the paired stage measurements without waiting for it.
+                write_long_sample(&metrics, writer)?;
+                let slow = metrics.elapsed() >= SLOW;
                 batch.push(metrics);
                 if slow || batch.len() == BATCH_SIZE {
                     flush(&mut batch, dropped, writer)?;
@@ -97,6 +140,19 @@ fn collect(
             }
         }
     }
+}
+
+fn write_long_sample(metrics: &Metrics, writer: &mut impl Write) -> io::Result<()> {
+    if metrics.elapsed() <= BUDGET_60HZ {
+        return Ok(());
+    }
+    let ms = |d: Duration| d.as_secs_f64() * 1000.;
+    writeln!(writer,
+        "[orbit:scroll-frame] prepaint_start_us={} paint_start_us={} elapsed_ms={:.3} prepaint_ms={:.3} paint_ms={:.3} build_ms={:.3} parse_ms={:.3} rows={} cache_hits={} cache_misses={} parsed_bytes={}",
+        metrics.prepaint_start.as_micros(), metrics.paint_start.as_micros(), ms(metrics.elapsed()),
+        ms(metrics.prepaint), ms(metrics.paint), ms(metrics.build), ms(metrics.parse),
+        metrics.rows, metrics.hits, metrics.misses, metrics.bytes,
+    )
 }
 
 /// Nearest-rank percentile. Empty input has no percentile; a one-sample batch
@@ -113,14 +169,15 @@ fn flush(batch: &mut Vec<Metrics>, dropped: &AtomicU64, writer: &mut impl Write)
     if batch.is_empty() {
         return Ok(());
     }
-    let mut times: Vec<_> = batch.iter().map(Metrics::cpu).collect();
+    let mut times: Vec<_> = batch.iter().map(Metrics::elapsed).collect();
     times.sort_unstable();
     let ms = |d: Duration| d.as_secs_f64() * 1000.;
     writeln!(writer,
-        "[orbit:scroll] samples={} cpu_ms_p50={:.2} cpu_ms_p95={:.2} cpu_ms_p99={:.2} cpu_ms_max={:.2} over_50ms={} prepaint_ms_sum={:.2} paint_ms_sum={:.2} build_ms_sum={:.2} parse_ms_sum={:.2} rows={} cache_hits={} cache_misses={} parsed_bytes={} dropped_samples={}",
+        "[orbit:scroll] samples={} elapsed_ms_p50={:.2} elapsed_ms_p95={:.2} elapsed_ms_p99={:.2} elapsed_ms_max={:.2} over_8_3ms={} over_16_7ms={} over_50ms={} prepaint_ms_sum={:.2} paint_ms_sum={:.2} build_ms_sum={:.2} parse_ms_sum={:.2} rows={} cache_hits={} cache_misses={} parsed_bytes={} dropped_samples={}",
         times.len(), ms(percentile(&times, 50).unwrap_or_default()),
         ms(percentile(&times, 95).unwrap_or_default()), ms(percentile(&times, 99).unwrap_or_default()),
-        ms(times[times.len() - 1]), times.iter().filter(|t| **t >= SLOW).count(),
+        ms(times[times.len() - 1]), times.iter().filter(|t| **t > BUDGET_120HZ).count(),
+        times.iter().filter(|t| **t > BUDGET_60HZ).count(), times.iter().filter(|t| **t >= SLOW).count(),
         ms(batch.iter().map(|m| m.prepaint).sum()), ms(batch.iter().map(|m| m.paint).sum()),
         ms(batch.iter().map(|m| m.build).sum()), ms(batch.iter().map(|m| m.parse).sum()),
         batch.iter().map(|m| m.rows).sum::<usize>(), batch.iter().map(|m| m.hits).sum::<usize>(),
@@ -260,7 +317,7 @@ mod tests {
         let output = String::from_utf8(output).unwrap();
         for field in [
             "samples=2",
-            "cpu_ms_p99=60.00",
+            "elapsed_ms_p99=60.00",
             "over_50ms=1",
             "cache_hits=3",
             "dropped_samples=7",
@@ -269,5 +326,83 @@ mod tests {
         }
         assert!(batch.is_empty());
         assert_eq!(dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn budget_counters_compare_unrounded_elapsed_durations() {
+        let mut batch = [8_300_000, 8_300_001, 16_700_000, 16_700_001, 50_000_000]
+            .into_iter()
+            .map(|ns| Metrics {
+                prepaint: Duration::from_nanos(ns),
+                ..Metrics::default()
+            })
+            .collect();
+        let mut output = Vec::new();
+        flush(&mut batch, &AtomicU64::new(0), &mut output).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        for field in ["over_8_3ms=4", "over_16_7ms=2", "over_50ms=1"] {
+            assert!(output.contains(field), "{output}");
+        }
+        assert!(!output.contains("cpu_ms"));
+    }
+
+    #[test]
+    fn long_sample_preserves_its_own_timestamps_and_stage_breakdown() {
+        let (sender, receiver) = mpsc::sync_channel(3);
+        sender.try_send(sample(2)).unwrap();
+        sender
+            .try_send(Metrics {
+                prepaint_start: Duration::from_millis(1250),
+                paint_start: Duration::from_millis(1285),
+                prepaint: Duration::from_millis(30),
+                paint: Duration::from_millis(1),
+                build: Duration::from_millis(2),
+                hits: 4,
+                rows: 1,
+                ..Metrics::default()
+            })
+            .unwrap();
+        sender.try_send(sample(3)).unwrap();
+        drop(sender);
+        let mut output = Vec::new();
+        collect(receiver, &AtomicU64::new(0), &mut output, IDLE_FLUSH).unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let frames: Vec<_> = output
+            .lines()
+            .filter(|line| line.starts_with("[orbit:scroll-frame]"))
+            .collect();
+        assert_eq!(frames.len(), 1, "{output}");
+        for field in [
+            "prepaint_start_us=1250000",
+            "paint_start_us=1285000",
+            "elapsed_ms=31.000",
+            "prepaint_ms=30.000",
+            "paint_ms=1.000",
+            "build_ms=2.000",
+            "parse_ms=0.000",
+            "rows=1",
+            "cache_hits=4",
+            "cache_misses=0",
+        ] {
+            assert!(frames[0].contains(field), "{}", frames[0]);
+        }
+        assert!(output.contains("[orbit:scroll] samples=3"));
+    }
+
+    #[test]
+    fn long_sample_threshold_includes_paint_and_excludes_exact_budget() {
+        let mut metrics = Metrics {
+            prepaint: Duration::from_micros(16_000),
+            paint: Duration::from_micros(700),
+            ..Metrics::default()
+        };
+        let mut output = Vec::new();
+        write_long_sample(&metrics, &mut output).unwrap();
+        assert!(output.is_empty());
+        metrics.paint += Duration::from_nanos(1);
+        write_long_sample(&metrics, &mut output).unwrap();
+        assert!(String::from_utf8(output)
+            .unwrap()
+            .starts_with("[orbit:scroll-frame]"));
     }
 }

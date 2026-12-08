@@ -41,12 +41,19 @@ destination. An output error stops the worker; restart after fixing the output
 destination. The app does not wait for logs at shutdown, so pending samples may
 be lost on exit.
 
-- `cpu_ms_p50`, `cpu_ms_p95`, `cpu_ms_p99`, `cpu_ms_max`, `over_50ms`: list prepaint plus
-  paint-preparation duration. These exclude other UI, input queue latency,
-  GPU execution, presentation and log output itself.
+- `elapsed_ms_p50`, `elapsed_ms_p95`, `elapsed_ms_p99`, `elapsed_ms_max`:
+  sum of list prepaint and paint-preparation **elapsed** durations, measured with
+  `Instant`. These replace the misleading `cpu_ms_*` names. Time descheduled
+  within those calls is included; these are not thread CPU-time counters.
+  Other UI, time between the two calls, input queue latency, GPU execution,
+  presentation and log output are excluded.
   Percentiles use nearest rank on each received batch; a single-sample batch
   has the same value for every percentile. Do not average batch percentiles
   into a session percentile.
+- `over_8_3ms`, `over_16_7ms`: counts strictly exceeding 8,300 and 16,700
+  microseconds, respectively, using unrounded durations. These are fixed
+  diagnostic thresholds, not an automatic measurement of display refresh rate.
+  `over_50ms` retains its existing meaning: durations **at least** 50 ms.
 - `prepaint_ms_sum`: list layout/prepaint, including platform text shaping
   on cache misses, overdraw measurement and row construction.
 - `paint_ms_sum`: list CPU paint preparation, including uncached glyph work.
@@ -56,10 +63,37 @@ be lost on exit.
 - `rows`, `cache_hits`, `cache_misses`, `parsed_bytes`: work within measured
   list prepaint calls. No text, paths or session identifiers are logged.
 
+## Matching an individual spike to a trace
+
+Each received sample strictly exceeding 16.7 ms also emits an
+`[orbit:scroll-frame]` line, without waiting for the batch. This does not reset
+the batch: the existing 120-sample / 50-ms / idle flush rules still apply.
+
+The line contains `elapsed_ms`, `prepaint_ms`, `paint_ms`, `build_ms`, `parse_ms`,
+and row/cache counters **from that same list paint**. Build and parse times are
+nested measurements; do not add them to prepaint. The batch's dominant stage
+does not identify the dominant stage of its longest sample.
+
+`prepaint_start_us` and `paint_start_us` are captured from the UI thread's
+monotonic clock at the start of each stage, relative to diagnostics activation.
+They are not worker write times, so output delays do not shift the timestamps.
+The worker writes one `[orbit:scroll-clock]` line containing the PID and
+`origin_unix_ms` (an approximate wall-clock anchor, or `unavailable`). Adding
+`prepaint_start_us / 1000` to the anchor approximates the sample's wall time.
+The two clocks are sampled sequentially; this is approximate alignment, not
+an Instruments signpost or a shared OS-monotonic epoch. Wall-clock adjustments
+after activation can affect alignment, but never the measured durations.
+
+Record the same run with Instruments. Around a matching spike, distinguish
+time actually executing layout/shaping/allocation from time the main thread
+was descheduled or waiting. GPU and presentation stalls require their own
+trace; the list measurements alone cannot identify them. If `dropped_samples`
+is nonzero, a spike's detail may also have been dropped.
+
 At 60 Hz the entire application has 16.7 ms per frame; at 120 Hz it has 8.3 ms.
 The list is only part of that budget. Logging can perturb later frames; compare
 the visible behavior once more with diagnostics disabled. For a macOS stall
-without a CPU timing spike, use Instruments to inspect main-thread scheduling,
+without a list elapsed-time spike, use Instruments to inspect main-thread scheduling,
 CoreText, GPU execution and presentation instead of inferring from these numbers.
 
 ## Limits and next steps
